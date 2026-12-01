@@ -9,7 +9,7 @@
     <link rel="manifest" href="manifest.json">
     <link rel="icon" type="image/svg+xml" href="icon.svg">
     <title>Asistencia de Obras</title>
-    <link rel="stylesheet" href="styles.css?v=36">
+    <link rel="stylesheet" href="styles.css?v=37">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <!-- Iconos Phosphor Icons -->
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
@@ -99,6 +99,10 @@
                     <ul id="lista-costos-obra" class="costos-list">
                         <!-- Generado por JS -->
                     </ul>
+                </div>
+                <div class="pie-dashboard">
+                    <button type="button" class="mini-chip" onclick="app.descargarRespaldo()"><i class="ph ph-download-simple"></i> Descargar respaldo</button>
+                    <span>Versión <b id="app-version"></b></span>
                 </div>
             </section>
 
@@ -413,6 +417,24 @@
         </div>
     </div>
 
+    <!-- Modal: datos locales sin subir -->
+    <div class="modal-overlay" id="modal-recuperacion">
+        <div class="modal">
+            <header class="modal-header">
+                <h2>Datos sin sincronizar</h2>
+                <button class="icon-btn close-modal" onclick="app.cerrarModal('modal-recuperacion')"><i class="ph ph-x"></i></button>
+            </header>
+            <div class="modal-body">
+                <p class="recup-texto">Este dispositivo tiene datos distintos a los de la nube. No se reemplazó nada. Elige qué datos conservar:</p>
+                <div class="recup-comparacion" id="recup-comparacion"></div>
+                <button type="button" class="btn-primary recup-btn" onclick="app.recuperacionSubir()"><i class="ph ph-cloud-arrow-up"></i> Subir los datos de este dispositivo</button>
+                <button type="button" class="btn-secondary recup-btn" onclick="app.recuperacionUsarNube()"><i class="ph ph-cloud-arrow-down"></i> Usar los datos de la nube</button>
+                <button type="button" class="btn-secondary recup-btn" onclick="app.descargarRespaldo()"><i class="ph ph-download-simple"></i> Descargar respaldo de este dispositivo</button>
+                <p class="recup-nota">Si cierras esta ventana, la app sigue funcionando solo en este dispositivo hasta que elijas.</p>
+            </div>
+        </div>
+    </div>
+
     <!-- Modal Asistencia Masiva -->
     <div class="modal-overlay" id="modal-asistencia-masiva">
         <div class="modal">
@@ -523,7 +545,7 @@
     <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
 
     <!-- App Logic -->
-    <script src="app.js?v=40"></script>
+    <script src="app.js?v=41"></script>
     <script>
         // Registrar Service Worker
         if ('serviceWorker' in navigator) {

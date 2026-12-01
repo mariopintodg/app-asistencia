@@ -63,6 +63,10 @@ let cloudReady = false;      // true cuando llegó el primer snapshot de Firesto
 let arrastre = null;         // estado del arrastre de rango en el calendario
 let ultimoArrastre = 0;      // para ignorar el click que sigue a un arrastre
 let toastTimer = null;
+const APP_VERSION = 'v63';
+const CAMPOS = ['trabajadores', 'obras', 'asistencia', 'adelantos', 'notas', 'feriados'];
+let syncBloqueada = false;   // true mientras este dispositivo tenga datos sin subir y no se haya resuelto
+let nubePendiente = null;    // último documento recibido de la nube mientras está bloqueada
 
 // Utilidades para formatear moneda
 const formatoMoneda = new Intl.NumberFormat('es-CL', {
@@ -156,9 +160,8 @@ const app = {
     },
 
     loadData: function() {
-        const fields = ['trabajadores', 'obras', 'asistencia', 'adelantos', 'notas', 'feriados'];
         let hasLocalData = false;
-        fields.forEach(f => {
+        CAMPOS.forEach(f => {
             const data = localStorage.getItem(f);
             if (data) {
                 state[f] = JSON.parse(data);
@@ -168,31 +171,199 @@ const app = {
 
         if (db) {
             db.collection('appData').doc('estado').onSnapshot(doc => {
+                this.avisoSync('');
                 if (doc.exists) {
                     const cloudData = doc.data();
-                    state.trabajadores = cloudData.trabajadores || [];
-                    state.obras = cloudData.obras || [];
-                    state.asistencia = cloudData.asistencia || {};
-                    state.adelantos = cloudData.adelantos || {};
-                    state.notas = cloudData.notas || {};
-                    state.feriados = cloudData.feriados || {};
 
-                    this.updateSelects();
-                    this.updateDashboard();
-                    this.renderTrabajadores();
-                    this.renderObras();
-                    cloudReady = true;
-                    if (!arrastre) this.renderCalendario();
-                    const vistaReportes = document.getElementById('view-reportes');
-                    if (vistaReportes && vistaReportes.classList.contains('active')) this.renderReporte();
-                    
-                    fields.forEach(f => localStorage.setItem(f, JSON.stringify(state[f])));
+                    // PROTECCIÓN DE DATOS LOCALES: si este dispositivo tiene datos que nunca llegaron
+                    // a la nube (por ejemplo porque Firestore estuvo rechazando escrituras), NO se
+                    // reemplazan por los de la nube sin preguntar.
+                    const pendiente = localStorage.getItem('sync_pendiente') === '1' ||
+                        (hasLocalData && !localStorage.getItem('sync_revisado'));
+                    if (syncBloqueada || pendiente) {
+                        if (this.igualQueLocal(cloudData)) {
+                            this.marcarSincronizado();
+                        } else {
+                            nubePendiente = cloudData;
+                            cloudReady = true; // se puede seguir trabajando en local
+                            if (!syncBloqueada) {
+                                syncBloqueada = true;
+                                this.abrirRecuperacion();
+                            }
+                            this.avisoSync('Este dispositivo tiene datos que no están en la nube.', true);
+                            return;
+                        }
+                    }
+
+                    this.aplicarNube(cloudData);
+                    localStorage.setItem('sync_revisado', '1');
                 } else if (hasLocalData) {
-                    db.collection('appData').doc('estado').set(this.docCompleto()).catch(console.error);
+                    db.collection('appData').doc('estado').set(this.docCompleto())
+                        .then(() => this.marcarSincronizado())
+                        .catch(err => this.falloGuardado(err));
                 }
             }, err => {
                 console.error("Firebase listen error: ", err);
+                const denegado = err && err.code === 'permission-denied';
+                this.avisoSync(denegado
+                    ? 'Sin acceso a la nube (permiso denegado). Los datos se están guardando SOLO en este dispositivo.'
+                    : 'Sin conexión con la nube. Los datos se guardan en este dispositivo.');
             });
+        }
+    },
+
+    // Reemplaza el estado local por el de la nube (flujo normal de sincronización)
+    aplicarNube: function(cloudData) {
+        state.trabajadores = cloudData.trabajadores || [];
+        state.obras = cloudData.obras || [];
+        state.asistencia = cloudData.asistencia || {};
+        state.adelantos = cloudData.adelantos || {};
+        state.notas = cloudData.notas || {};
+        state.feriados = cloudData.feriados || {};
+
+        this.updateSelects();
+        this.updateDashboard();
+        this.renderTrabajadores();
+        this.renderObras();
+        cloudReady = true;
+        if (!arrastre) this.renderCalendario();
+        const vistaReportes = document.getElementById('view-reportes');
+        if (vistaReportes && vistaReportes.classList.contains('active')) this.renderReporte();
+
+        CAMPOS.forEach(f => localStorage.setItem(f, JSON.stringify(state[f])));
+    },
+
+    // ---------- Sincronización segura ----------
+    igualQueLocal: function(cloudData) {
+        const norm = (v) => {
+            if (Array.isArray(v)) return v.map(norm);
+            if (v && typeof v === 'object') {
+                const o = {};
+                Object.keys(v).sort().forEach(k => {
+                    const n = norm(v[k]);
+                    // un objeto vacío equivale a que no exista
+                    if (!(n && typeof n === 'object' && !Array.isArray(n) && Object.keys(n).length === 0)) o[k] = n;
+                });
+                return o;
+            }
+            return v;
+        };
+        return CAMPOS.every(f => {
+            const vacio = (f === 'trabajadores' || f === 'obras') ? [] : {};
+            return JSON.stringify(norm(cloudData[f] || vacio)) === JSON.stringify(norm(state[f] || vacio));
+        });
+    },
+
+    marcarSincronizado: function() {
+        localStorage.removeItem('sync_pendiente');
+        localStorage.setItem('sync_revisado', '1');
+        syncBloqueada = false;
+        nubePendiente = null;
+        cloudReady = true;
+        this.avisoSync('');
+    },
+
+    falloGuardado: function(err) {
+        console.error('No se pudo guardar en la nube:', err);
+        localStorage.setItem('sync_pendiente', '1');
+        this.avisoSync('No se pudo guardar en la nube. El cambio quedó guardado SOLO en este dispositivo.');
+    },
+
+    // Franja de aviso sobre el estado de la nube ('' la oculta)
+    avisoSync: function(texto, conBoton) {
+        let el = document.getElementById('sync-banner');
+        document.body.classList.toggle('con-banner', !!texto);
+        if (!texto) { if (el) el.style.display = 'none'; return; }
+        if (!el) {
+            el = document.createElement('div');
+            el.id = 'sync-banner';
+            el.className = 'sync-banner';
+            document.body.appendChild(el);
+        }
+        el.innerHTML = '';
+        const span = document.createElement('span');
+        span.innerText = texto;
+        el.appendChild(span);
+        if (conBoton) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.innerText = 'Resolver';
+            btn.onclick = () => this.abrirRecuperacion();
+            el.appendChild(btn);
+        }
+        el.style.display = 'flex';
+    },
+
+    resumenDatos: function(d) {
+        let jornadas = 0, ultimo = '';
+        Object.values(d.asistencia || {}).forEach(porTrab => Object.values(porTrab || {}).forEach(dias => {
+            Object.keys(dias || {}).forEach(f => { jornadas++; if (f > ultimo) ultimo = f; });
+        }));
+        return {
+            trabajadores: (d.trabajadores || []).length,
+            obras: (d.obras || []).length,
+            jornadas: jornadas,
+            ultimo: ultimo ? dayjs(ultimo).format('DD/MM/YYYY') : 'sin registros'
+        };
+    },
+
+    abrirRecuperacion: function() {
+        const modal = document.getElementById('modal-recuperacion');
+        if (!modal || !nubePendiente) return;
+        const fila = (titulo, r) => `<div class="recup-col"><h4>${titulo}</h4>
+            <p><b>${r.jornadas}</b> jornadas</p><p>Último día: <b>${r.ultimo}</b></p>
+            <p>${r.trabajadores} trabajadores · ${r.obras} obras</p></div>`;
+        document.getElementById('recup-comparacion').innerHTML =
+            fila('Este dispositivo', this.resumenDatos(state)) + fila('La nube', this.resumenDatos(nubePendiente));
+        modal.classList.add('active');
+    },
+
+    // Sube los datos de ESTE dispositivo y reemplaza los de la nube
+    recuperacionSubir: function() {
+        if (!db) return;
+        const antes = nubePendiente;
+        // Copia de lo que había en la nube, por si acaso
+        try { if (antes) localStorage.setItem('respaldo_nube_anterior', JSON.stringify({ fecha: new Date().toISOString(), datos: antes })); } catch (e) {}
+        db.collection('appData').doc('estado').set(this.docCompleto()).then(() => {
+            this.marcarSincronizado();
+            this.cerrarModal('modal-recuperacion');
+            this.toast('Datos de este dispositivo subidos a la nube.');
+        }).catch(err => {
+            this.falloGuardado(err);
+            this.toast('No se pudo subir: la nube rechazó la escritura.');
+        });
+    },
+
+    // Descarta los datos de este dispositivo (dejando un respaldo) y usa los de la nube
+    recuperacionUsarNube: function() {
+        if (!nubePendiente) return;
+        if (!confirm('Se reemplazarán los datos de este dispositivo por los de la nube. Antes se descargará un respaldo. ¿Continuar?')) return;
+        try { localStorage.setItem('respaldo_local_anterior', JSON.stringify({ fecha: new Date().toISOString(), datos: this.docCompleto() })); } catch (e) {}
+        this.descargarRespaldo();
+        const nube = nubePendiente;
+        this.marcarSincronizado();
+        this.aplicarNube(nube);
+        this.cerrarModal('modal-recuperacion');
+        this.toast('Se cargaron los datos de la nube.');
+    },
+
+    // Descarga un archivo .json con todos los datos de este dispositivo
+    descargarRespaldo: function() {
+        try {
+            const contenido = JSON.stringify({ app: 'asistencia-obras', version: APP_VERSION, fecha: new Date().toISOString(), datos: this.docCompleto() }, null, 2);
+            const blob = new Blob([contenido], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'respaldo_asistencia_' + dayjs().format('YYYY-MM-DD_HHmm') + '.json';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 2000);
+            this.toast('Respaldo descargado.');
+        } catch (e) {
+            console.error(e);
+            this.toast('No se pudo generar el respaldo.');
         }
     },
 
@@ -1175,13 +1346,15 @@ const app = {
     guardarDatos: function(key, data) {
         localStorage.setItem(key, JSON.stringify(data));
 
-        if (db) {
+        if (db && syncBloqueada) {
+            localStorage.setItem('sync_pendiente', '1'); // queda solo local hasta resolver
+        } else if (db) {
             const ref = db.collection('appData').doc('estado');
             ref.update({ [key]: data }).catch(err => {
                 // Si el documento aún no existe (primera vez) se crea completo, como antes
                 console.warn('update() falló, se guarda el documento completo:', err);
                 return ref.set(this.docCompleto());
-            }).catch(console.error);
+            }).catch(err => this.falloGuardado(err));
         }
 
         if(key === 'trabajadores' || key === 'asistencia' || key === 'adelantos') {
@@ -1197,7 +1370,9 @@ const app = {
         const campos = Array.from(new Set(cambios.map(c => c[0])));
         campos.forEach(c => localStorage.setItem(c, JSON.stringify(state[c])));
 
-        if (db) {
+        if (db && syncBloqueada) {
+            localStorage.setItem('sync_pendiente', '1'); // queda solo local hasta resolver
+        } else if (db) {
             const ref = db.collection('appData').doc('estado');
             let promesa;
             try {
@@ -1220,7 +1395,7 @@ const app = {
             promesa.catch(err => {
                 console.warn('Guardado parcial falló, se guarda el documento completo:', err);
                 return ref.set(this.docCompleto());
-            }).catch(console.error);
+            }).catch(err => this.falloGuardado(err));
         }
         this.updateDashboard();
     },
@@ -1252,6 +1427,8 @@ const app = {
     updateDashboard: function() {
         document.getElementById('current-month-dashboard').innerText = state.currentMesAsistencia.format('MMMM YYYY').replace(/^\w/, c => c.toUpperCase());
         document.getElementById('stat-trabajadores').innerText = state.trabajadores.length;
+        const verEl = document.getElementById('app-version');
+        if (verEl) verEl.innerText = APP_VERSION;
         document.getElementById('stat-obras').innerText = state.obras.filter(o => o.estado === 'Activa').length;
 
         // Calcular pago total estimado del mes actual y costos por obra

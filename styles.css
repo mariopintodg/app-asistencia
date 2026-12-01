@@ -1693,3 +1693,24 @@ button:focus-visible, select:focus-visible, input:focus-visible, .nav-item:focus
 /* El aviso no bloquea los toques sobre el calendario: solo el botón Deshacer es tocable */
 .app-toast, .app-toast.visible { pointer-events: none; user-select: none; -webkit-user-select: none; }
 .app-toast.visible button { pointer-events: auto; }
+
+/* ---------- v37: estado de sincronización y recuperación ---------- */
+.sync-banner {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 2500;
+    background: #7c2d12; color: #fff; border-bottom: 1px solid #fb923c;
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 14px 8px;
+    font-size: 0.82rem; font-weight: 600; line-height: 1.3;
+    align-items: center; justify-content: center; gap: 12px; text-align: center;
+}
+.sync-banner button { background: #fff; color: #7c2d12; font-weight: 700; padding: 6px 12px; border-radius: 100px; flex-shrink: 0; }
+.pie-dashboard { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 16px; color: var(--text-muted); font-size: 0.8rem; }
+.recup-texto { font-size: 0.92rem; line-height: 1.4; margin-bottom: 14px; }
+.recup-comparacion { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 16px; }
+.recup-col { background: #151720; border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 12px; font-size: 0.85rem; color: var(--text-muted); }
+.recup-col h4 { color: var(--text-main); font-size: 0.9rem; margin-bottom: 6px; }
+.recup-col p { margin-top: 3px; }
+.recup-col b { color: var(--text-main); }
+.recup-btn { width: 100%; margin-bottom: 10px; }
+.recup-nota { font-size: 0.78rem; color: var(--text-muted); line-height: 1.35; }
+body.con-banner .main-content { padding-top: 64px; }
+body.con-banner #worker-viewer { padding-top: 56px; }
