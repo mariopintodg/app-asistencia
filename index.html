@@ -2,14 +2,14 @@
 <html lang="es">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <meta name="theme-color" content="#1a237e">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="theme-color" content="#11131A">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <link rel="manifest" href="manifest.json">
     <link rel="icon" type="image/svg+xml" href="icon.svg">
     <title>Asistencia de Obras</title>
-    <link rel="stylesheet" href="styles.css?v=35">
+    <link rel="stylesheet" href="styles.css?v=36">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <!-- Iconos Phosphor Icons -->
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
@@ -171,7 +171,7 @@
                         <div class="calendar-top-header-wrapper" style="display: flex; justify-content: space-between; align-items: flex-end; width: 100%; padding: 0 20px;">
                             <div class="mini-calendar-container" id="mini-calendar-prev"></div>
                             
-                            <div class="calendar-top-header">
+                            <div class="calendar-top-header" onclick="app.irMesActual()" title="Volver al mes actual" style="cursor: pointer;">
                                 <h2 class="cal-year" id="mes-actual-year">2026</h2>
                                 <h3 class="cal-month" id="mes-actual-month">AGOSTO</h3>
                             </div>
@@ -183,47 +183,63 @@
                 </header>
                 
                 <div class="asistencia-controls">
-                    <div class="input-group" style="display: flex; gap: 10px; align-items: flex-end;">
-                        <div style="flex: 1;">
-                            <label>Seleccionar Trabajador:</label>
+                    <div class="input-group selector-trabajador">
+                        <label for="select-trabajador-asistencia">Trabajador</label>
+                        <div class="selector-trabajador-row">
+                            <button type="button" class="icon-btn" title="Trabajador anterior" onclick="app.cambiarTrabajadorRelativo(-1)"><i class="ph ph-caret-left"></i></button>
                             <select id="select-trabajador-asistencia" onchange="app.cambiarTrabajadorAsistencia()">
                                 <option value="">Seleccione un trabajador...</option>
                             </select>
+                            <button type="button" class="icon-btn" title="Trabajador siguiente" onclick="app.cambiarTrabajadorRelativo(1)"><i class="ph ph-caret-right"></i></button>
                         </div>
-                        <button class="btn-primary" style="height: 46px; padding: 0 15px; border-radius: 100px; display: flex; align-items: center; gap: 8px; white-space: nowrap;" onclick="app.abrirModalAsistenciaMasiva()">
+                    </div>
+                    <div class="asistencia-botones">
+                        <button class="btn-primary btn-pill" onclick="app.abrirModalAsistenciaMasiva()">
                             <i class="ph ph-users"></i> Masivo
                         </button>
-                        <button id="btn-share-resumen" class="btn-secondary" style="height: 46px; padding: 0 15px; border-radius: 100px; display: none; align-items: center; gap: 8px; white-space: nowrap; border-color: var(--primary);" onclick="app.compartirResumen()">
-                            <i class="ph ph-share-network" style="color: var(--primary)"></i> Compartir
+                        <button id="btn-share-resumen" class="btn-secondary btn-pill" style="display: none;" onclick="app.compartirResumen()">
+                            <i class="ph ph-share-network"></i> Compartir
                         </button>
                     </div>
-                    <div class="resumen-asistencia-boxes" style="display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 15px;">
-                        <div class="resumen-pago-box" style="flex: 1; min-width: 120px; padding: 10px; background: rgba(59, 130, 246, 0.1); border: 1px solid rgba(59,130,246,0.3); border-radius: var(--radius-md);">
-                            <span style="font-size: 0.75rem; color: var(--text-muted);">Total Días por Pagar:</span>
-                            <span id="pago-acumulado-mes" style="font-size: 1.1rem; color: #3b82f6; font-weight: 700;">$0</span>
+                    <div class="resumen-asistencia-boxes">
+                        <div class="resumen-box box-azul">
+                            <span>Por pagar <b id="dias-trabajados-mes"></b></span>
+                            <span id="pago-acumulado-mes" class="resumen-valor">$0</span>
                         </div>
-                        <div class="adelanto-box" style="flex: 1; min-width: 120px; padding: 10px; background: rgba(239, 54, 81, 0.1); border: 1px solid rgba(239,54,81,0.3); border-radius: var(--radius-md);">
-                            <span style="font-size: 0.75rem; color: var(--text-muted);">Adelantos en el mes:</span>
-                            <span id="adelanto-mes-texto" style="font-size: 1.1rem; color: var(--danger);">-$0</span>
+                        <div class="resumen-box box-rojo">
+                            <span>Adelantos</span>
+                            <span id="adelanto-mes-texto" class="resumen-valor">-$0</span>
                         </div>
-                        <div class="total-final-box" style="flex: 1; min-width: 120px; padding: 10px; background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16,185,129,0.3); border-radius: var(--radius-md);">
-                            <span style="font-size: 0.75rem; color: var(--text-muted);">A Pagar Fin Mes:</span>
-                            <span id="pago-final-mes" style="font-weight: 700; color: var(--success); font-size: 1.1rem;">$0</span>
+                        <div class="resumen-box box-verde">
+                            <span>A pagar fin de mes</span>
+                            <span id="pago-final-mes" class="resumen-valor">$0</span>
                         </div>
                     </div>
                 </div>
 
+                <!-- Ingreso rápido: elegir obra y tocar los días -->
+                <div class="pincel-bar" id="pincel-bar">
+                    <div class="pincel-titulo"><i class="ph ph-lightning"></i> Ingreso rápido</div>
+                    <div class="pincel-chips" id="pincel-chips"></div>
+                    <div class="pincel-acciones" id="pincel-acciones" style="display: none;">
+                        <span>Llenar mes:</span>
+                        <button type="button" class="mini-chip" onclick="app.aplicarMes(5)">Lun a Vie</button>
+                        <button type="button" class="mini-chip" onclick="app.aplicarMes(6)">Lun a Sáb</button>
+                    </div>
+                    <p class="pincel-ayuda" id="pincel-ayuda"></p>
+                </div>
+
                 <div class="calendar-container">
-                    <div id="nombre-trabajador-calendario" style="text-align: center; color: var(--primary); font-size: 1.3rem; font-weight: 700; margin-bottom: 15px; letter-spacing: 0.5px; text-transform: uppercase;"></div>
+                    <div id="nombre-trabajador-calendario"></div>
                     <div class="calendar-header">
-                        <div class="cal-header-cell week-col">SEMANA</div>
-                        <div class="cal-header-cell">Lunes</div>
-                        <div class="cal-header-cell">Martes</div>
-                        <div class="cal-header-cell">Miércoles</div>
-                        <div class="cal-header-cell">Jueves</div>
-                        <div class="cal-header-cell">Viernes</div>
-                        <div class="cal-header-cell">Sábado</div>
-                        <div class="cal-header-cell sunday">Domingo</div>
+                        <div class="cal-header-cell week-col"><span class="dia-largo">SEMANA</span><span class="dia-corto">S</span></div>
+                        <div class="cal-header-cell"><span class="dia-largo">Lunes</span><span class="dia-corto">L</span></div>
+                        <div class="cal-header-cell"><span class="dia-largo">Martes</span><span class="dia-corto">M</span></div>
+                        <div class="cal-header-cell"><span class="dia-largo">Miércoles</span><span class="dia-corto">M</span></div>
+                        <div class="cal-header-cell"><span class="dia-largo">Jueves</span><span class="dia-corto">J</span></div>
+                        <div class="cal-header-cell"><span class="dia-largo">Viernes</span><span class="dia-corto">V</span></div>
+                        <div class="cal-header-cell"><span class="dia-largo">Sábado</span><span class="dia-corto">S</span></div>
+                        <div class="cal-header-cell sunday"><span class="dia-largo">Domingo</span><span class="dia-corto">D</span></div>
                     </div>
                     <div class="calendar-grid" id="calendar-grid">
                         <!-- Días generados por JS -->
@@ -233,7 +249,7 @@
 
             <!-- Reportes -->
             <section id="view-reportes" class="view-section">
-                <header class="section-header">
+                <header class="view-header section-header">
                     <div>
                         <h1>Reportes</h1>
                         <p class="subtitle">Genera reportes de costos, obras y asistencia de trabajadores</p>
@@ -321,7 +337,7 @@
                 </div>
                 <div class="input-group">
                     <label for="trabajador-sueldo">Sueldo Diario ($)</label>
-                    <input type="number" id="trabajador-sueldo" required min="1">
+                    <input type="number" id="trabajador-sueldo" inputmode="numeric" required min="1">
                 </div>
                 <div class="modal-actions">
                     <button type="button" class="btn-secondary" onclick="app.cerrarModal('modal-trabajador')">Cancelar</button>
@@ -379,12 +395,12 @@
                 </div>
                 <div class="input-group" style="margin-top: 15px;">
                     <label>¿Dar adelanto este día?</label>
-                    <input type="number" id="input-adelanto-dia" placeholder="Monto (ej. 50000)">
+                    <input type="number" id="input-adelanto-dia" inputmode="numeric" min="0" placeholder="Monto (ej. 50000)">
                     <small style="color: var(--text-muted); margin-top: 5px; display: block;" id="info-adelanto-dia"></small>
                 </div>
                 <div class="input-group" style="margin-top: 15px;">
                     <label>Observación / Nota (Opcional):</label>
-                    <textarea id="input-nota-dia" rows="2" placeholder="Ej. Llegó tarde, falta de EPP, permiso especial..." style="width: 100%; background: #151720; border: 1px solid var(--border); color: var(--text-main); padding: 12px; border-radius: var(--radius-sm); font-family: 'Inter', sans-serif; resize: vertical;"></textarea>
+                    <textarea id="input-nota-dia" rows="2" placeholder="Ej. Llegó tarde, falta de EPP, permiso especial..."></textarea>
                 </div>
             </div>
             <div class="modal-actions flex-between">
@@ -405,28 +421,44 @@
                 <button class="icon-btn close-modal" onclick="app.cerrarModal('modal-asistencia-masiva')"><i class="ph ph-x"></i></button>
             </header>
             <div class="modal-body">
-                <div class="input-group" style="display: flex; gap: 10px;">
-                    <div style="flex: 1;">
-                        <label>Desde:</label>
-                        <input type="date" id="fecha-masiva-desde" required>
+                <div class="mini-chips-row" id="rango-masivo-chips">
+                    <button type="button" class="mini-chip" data-rango="hoy" onclick="app.rangoMasivo('hoy')">Hoy</button>
+                    <button type="button" class="mini-chip" data-rango="ayer" onclick="app.rangoMasivo('ayer')">Ayer</button>
+                    <button type="button" class="mini-chip" data-rango="semana" onclick="app.rangoMasivo('semana')">Esta semana</button>
+                    <button type="button" class="mini-chip" data-rango="semana-pasada" onclick="app.rangoMasivo('semana-pasada')">Semana pasada</button>
+                    <button type="button" class="mini-chip" data-rango="mes" onclick="app.rangoMasivo('mes')">Mes completo</button>
+                </div>
+                <div class="input-group fechas-masivas">
+                    <div>
+                        <label for="fecha-masiva-desde">Desde</label>
+                        <input type="date" id="fecha-masiva-desde" required onchange="app.actualizarResumenMasivo()">
                     </div>
-                    <div style="flex: 1;">
-                        <label>Hasta:</label>
-                        <input type="date" id="fecha-masiva-hasta" required>
+                    <div>
+                        <label for="fecha-masiva-hasta">Hasta</label>
+                        <input type="date" id="fecha-masiva-hasta" required onchange="app.actualizarResumenMasivo()">
                     </div>
                 </div>
                 <div class="input-group">
-                    <label>Obra:</label>
+                    <label for="select-obra-masiva">Obra</label>
                     <select id="select-obra-masiva">
                         <!-- Opciones generadas por JS -->
                     </select>
                 </div>
-                
-                <h3 style="font-size: 0.95rem; color: var(--text-muted); margin-bottom: 10px; border-bottom: 1px solid var(--border); padding-bottom: 5px;">Trabajadores que asistieron:</h3>
-                
+                <label class="opcion-check"><input type="checkbox" id="chk-masiva-omitir" checked onchange="app.actualizarResumenMasivo()"> Omitir domingos y feriados</label>
+                <label class="opcion-check"><input type="checkbox" id="chk-masiva-respetar" checked> No modificar días que ya tienen asistencia</label>
+
+                <div class="lista-masiva-header">
+                    <h3>Trabajadores que asistieron</h3>
+                    <div>
+                        <button type="button" class="mini-chip" onclick="app.marcarTodosMasiva(true)">Todos</button>
+                        <button type="button" class="mini-chip" onclick="app.marcarTodosMasiva(false)">Ninguno</button>
+                    </div>
+                </div>
+
                 <div class="checkbox-list-container" id="lista-trabajadores-masiva">
                     <!-- Checkboxes generados por JS -->
                 </div>
+                <p class="resumen-masivo" id="resumen-masivo"></p>
             </div>
             <div class="modal-actions">
                 <button type="button" class="btn-secondary" onclick="app.cerrarModal('modal-asistencia-masiva')">Cancelar</button>
@@ -434,13 +466,6 @@
             </div>
         </div>
     </div>
-
-    <script>
-        window.onerror = function(msg, url, lineNo, columnNo, error) {
-            fetch('http://192.168.18.3:8001/log_error?msg=' + encodeURIComponent(msg + ' at ' + lineNo + ':' + columnNo));
-            return false;
-        };
-    </script>
 
     <!-- Visor Público del Trabajador (Oculto por defecto) -->
     <section id="worker-viewer" style="display: none; height: 100vh; overflow-y: auto; width: 100%; background: var(--bg-main); padding-bottom: 50px;">
@@ -498,8 +523,7 @@
     <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
 
     <!-- App Logic -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
-    <script src="app.js?v=38"></script>
+    <script src="app.js?v=40"></script>
     <script>
         // Registrar Service Worker
         if ('serviceWorker' in navigator) {

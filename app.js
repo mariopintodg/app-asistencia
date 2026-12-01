@@ -32,8 +32,37 @@ const state = {
     },
     currentMesAsistencia: dayjs(),
     currentMesReporte: dayjs(),
-    trabajadorSeleccionadoAsistencia: null
+    trabajadorSeleccionadoAsistencia: null,
+    // Preferencia de interfaz (solo de este dispositivo, NO se guarda en Firestore)
+    pincel: (function(){ try { return localStorage.getItem('ui_pincel') || ''; } catch(e) { return ''; } })()
 };
+
+// Feriados nacionales de Chile precargados. Son solo de lectura: NO se guardan en Firestore.
+// Los feriados guardados en state.feriados (Firestore) tienen prioridad sobre estos.
+const FERIADOS_BASE = {
+    "2026-01-01": "Año Nuevo", "2026-04-03": "Viernes Santo", "2026-04-04": "Sábado Santo",
+    "2026-05-01": "Día del Trabajo", "2026-05-21": "Glorias Navales", "2026-06-21": "Pueblos Indígenas",
+    "2026-06-29": "San Pedro y San Pablo", "2026-07-16": "Virgen del Carmen", "2026-08-15": "Asunción de la Virgen",
+    "2026-09-18": "Independencia Nacional", "2026-09-19": "Glorias del Ejército", "2026-10-12": "Encuentro de Dos Mundos",
+    "2026-10-31": "Iglesias Evangélicas", "2026-11-01": "Todos los Santos", "2026-12-08": "Inmaculada Concepción",
+    "2026-12-25": "Navidad",
+    "2027-01-01": "Año Nuevo", "2027-03-26": "Viernes Santo", "2027-03-27": "Sábado Santo",
+    "2027-05-01": "Día del Trabajo", "2027-05-21": "Glorias Navales", "2027-06-21": "Pueblos Indígenas",
+    "2027-06-28": "San Pedro y San Pablo", "2027-07-16": "Virgen del Carmen", "2027-08-15": "Asunción de la Virgen",
+    "2027-09-17": "Feriado Fiestas Patrias", "2027-09-18": "Independencia Nacional", "2027-09-19": "Glorias del Ejército",
+    "2027-10-11": "Encuentro de Dos Mundos", "2027-10-31": "Iglesias Evangélicas", "2027-11-01": "Todos los Santos",
+    "2027-12-08": "Inmaculada Concepción", "2027-12-25": "Navidad"
+};
+const feriadoDe = (fechaStr) => (state.feriados && state.feriados[fechaStr]) || FERIADOS_BASE[fechaStr] || '';
+
+// Colores para distinguir obras en el ingreso rápido (según posición en la lista de obras)
+const COLORES_OBRA = ['#38bdf8', '#fbbf24', '#34d399', '#c084fc', '#fb923c', '#f472b6', '#a3e635', '#22d3ee'];
+const PINCEL_BORRAR = '__borrar';
+const inicioApp = Date.now();
+let cloudReady = false;      // true cuando llegó el primer snapshot de Firestore
+let arrastre = null;         // estado del arrastre de rango en el calendario
+let ultimoArrastre = 0;      // para ignorar el click que sigue a un arrastre
+let toastTimer = null;
 
 // Utilidades para formatear moneda
 const formatoMoneda = new Intl.NumberFormat('es-CL', {
@@ -41,6 +70,9 @@ const formatoMoneda = new Intl.NumberFormat('es-CL', {
     currency: 'CLP',
     maximumFractionDigits: 0
 });
+
+// Escapa texto del usuario antes de insertarlo como HTML
+const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
 // Firebase Config
 const firebaseConfig = {
@@ -149,18 +181,14 @@ const app = {
                     this.updateDashboard();
                     this.renderTrabajadores();
                     this.renderObras();
-                    if (state.currentTrabajadorAsistencia) this.renderCalendario(state.currentTrabajadorAsistencia, state.currentMes, state.currentYear);
+                    cloudReady = true;
+                    if (!arrastre) this.renderCalendario();
+                    const vistaReportes = document.getElementById('view-reportes');
+                    if (vistaReportes && vistaReportes.classList.contains('active')) this.renderReporte();
                     
                     fields.forEach(f => localStorage.setItem(f, JSON.stringify(state[f])));
                 } else if (hasLocalData) {
-                    db.collection('appData').doc('estado').set({
-                        trabajadores: state.trabajadores,
-                        obras: state.obras,
-                        asistencia: state.asistencia,
-                        adelantos: state.adelantos,
-                        notas: state.notas,
-                        feriados: state.feriados
-                    }).catch(console.error);
+                    db.collection('appData').doc('estado').set(this.docCompleto()).catch(console.error);
                 }
             }, err => {
                 console.error("Firebase listen error: ", err);
@@ -285,24 +313,19 @@ const app = {
         }
     },
 
-    cambiarFeriado: function(dia) {
-        if (!state.currentMes || !state.currentYear) return;
-        const key = `${state.currentYear}-${state.currentMes}`;
-        if (!state.feriados[key]) state.feriados[key] = {};
-        
-        const actual = state.feriados[key][dia] || '';
-        const nuevo = prompt(`Ingrese el nombre del feriado para el día ${dia} (Deje en blanco para eliminar):`, actual);
-        
+    cambiarFeriado: function(fechaStr) {
+        if (!fechaStr) return;
+        const actual = feriadoDe(fechaStr);
+        const nuevo = prompt(`Nombre del feriado para el ${dayjs(fechaStr).format('DD/MM/YYYY')} (deje en blanco para eliminar):`, actual);
+
         if (nuevo !== null) {
             if (nuevo.trim() === '') {
-                delete state.feriados[key][dia];
+                delete state.feriados[fechaStr];
             } else {
-                state.feriados[key][dia] = nuevo.trim();
+                state.feriados[fechaStr] = nuevo.trim();
             }
             this.guardarDatos('feriados', state.feriados);
-            if (state.currentTrabajadorAsistencia) {
-                this.renderCalendario(state.currentTrabajadorAsistencia, state.currentMes, state.currentYear);
-            }
+            this.renderCalendario();
         }
     },
 
@@ -324,7 +347,7 @@ const app = {
             a: (state.asistencia[dateKey] || {})[state.currentTrabajadorAsistencia] || {},
             ad: (state.adelantos[dateKey] || {})[state.currentTrabajadorAsistencia] || {},
             n: (state.notas[dateKey] || {})[state.currentTrabajadorAsistencia] || {},
-            f: state.feriados[dateKey] || {}
+            f: state.feriados || {}
         };
 
         const text = `Hola ${trabajador.nombre}, aquí puedes ver en vivo tu resumen de asistencia de ${meses[m - 1]} ${y}.`;
@@ -399,7 +422,7 @@ const app = {
                     a: (cloudData.asistencia || {})[dateKey]?.[wId] || {},
                     ad: (cloudData.adelantos || {})[dateKey]?.[wId] || {},
                     n: (cloudData.notas || {})[dateKey]?.[wId] || {},
-                    f: (cloudData.feriados || {})[dateKey] || {},
+                    f: cloudData.feriados || {},
                     o: cloudData.obras || []
                 };
                 
@@ -421,7 +444,7 @@ const app = {
             a: (cloudData.asistencia || {})[mesKey]?.[wId] || {},
             ad: (cloudData.adelantos || {})[mesKey]?.[wId] || {},
             n: (cloudData.notas || {})[mesKey]?.[wId] || {},
-            f: (cloudData.feriados || {})[mesKey] || {},
+            f: cloudData.feriados || {},
             o: cloudData.obras || []
         };
         this.renderWorkerDOM(data);
@@ -486,7 +509,7 @@ const app = {
                 }
 
                 const dKey = `${data.y}-${String(data.m).padStart(2, '0')}-${String(i).padStart(2, '0')}`;
-                const isFeriado = data.f[i.toString()];
+                const isFeriado = (data.f || {})[dKey] || (data.f || {})[i.toString()] || FERIADOS_BASE[dKey];
                 const hasAsist = !!data.a[dKey];
                 const hasNota = !!data.n[dKey];
 
@@ -548,15 +571,19 @@ const app = {
         const select = document.getElementById('select-trabajador-asistencia');
         const shareBtn = document.getElementById('btn-share-resumen');
         state.currentTrabajadorAsistencia = select.value;
-        if(state.currentTrabajadorAsistencia) {
-            this.renderCalendario();
-            if (shareBtn) shareBtn.style.display = 'flex';
-        } else {
-            document.getElementById('calendario-asistencia').innerHTML = '';
-            document.getElementById('pago-acumulado-mes').innerText = '$0';
-            document.getElementById('adelantos-mes-badge').innerText = '$0';
-            if (shareBtn) shareBtn.style.display = 'none';
-        }
+        if (shareBtn) shareBtn.style.display = state.currentTrabajadorAsistencia ? 'flex' : 'none';
+        this.renderCalendario();
+    },
+
+    // Pasa al trabajador anterior/siguiente de la lista (para ingresar a varios seguidos)
+    cambiarTrabajadorRelativo: function(delta) {
+        const select = document.getElementById('select-trabajador-asistencia');
+        const n = state.trabajadores.length;
+        if (!select || n === 0) return;
+        let idx = state.trabajadores.findIndex(t => t.id === select.value);
+        idx = idx === -1 ? (delta > 0 ? 0 : n - 1) : (idx + delta + n) % n;
+        select.value = state.trabajadores[idx].id;
+        this.cambiarTrabajadorAsistencia();
     },
 
     renderTrabajadores: function() {
@@ -1130,23 +1157,72 @@ const app = {
     },
 
     // --- Helpers Globales ---
+    // Documento completo, con el mismo esquema de siempre
+    docCompleto: function() {
+        return {
+            trabajadores: state.trabajadores,
+            obras: state.obras,
+            asistencia: state.asistencia,
+            adelantos: state.adelantos,
+            notas: state.notas,
+            feriados: state.feriados
+        };
+    },
+
+    // Guarda UN campo del documento (trabajadores, obras, asistencia, adelantos, notas o feriados).
+    // Antes se reescribía el documento completo en cada guardado, lo que podía pisar cambios
+    // hechos al mismo tiempo desde otro dispositivo en los demás campos.
     guardarDatos: function(key, data) {
         localStorage.setItem(key, JSON.stringify(data));
-        
+
         if (db) {
-            db.collection('appData').doc('estado').set({
-                trabajadores: state.trabajadores,
-                obras: state.obras,
-                asistencia: state.asistencia,
-                adelantos: state.adelantos,
-                notas: state.notas,
-                feriados: state.feriados
+            const ref = db.collection('appData').doc('estado');
+            ref.update({ [key]: data }).catch(err => {
+                // Si el documento aún no existe (primera vez) se crea completo, como antes
+                console.warn('update() falló, se guarda el documento completo:', err);
+                return ref.set(this.docCompleto());
             }).catch(console.error);
         }
 
         if(key === 'trabajadores' || key === 'asistencia' || key === 'adelantos') {
             this.updateDashboard();
         }
+    },
+
+    // Guarda solo los días modificados. cambios = [[campo, mesKey, trabajadorId, fecha, valor|null], ...]
+    // (valor null = borrar ese día). El state ya debe estar actualizado antes de llamar.
+    // Así dos personas ingresando asistencia a la vez no se pisan entre sí.
+    guardarCambios: function(cambios) {
+        if (!cambios || !cambios.length) return;
+        const campos = Array.from(new Set(cambios.map(c => c[0])));
+        campos.forEach(c => localStorage.setItem(c, JSON.stringify(state[c])));
+
+        if (db) {
+            const ref = db.collection('appData').doc('estado');
+            let promesa;
+            try {
+                if (cambios.length > 150) {
+                    // Ingresos muy grandes: se guarda el campo completo
+                    const obj = {};
+                    campos.forEach(c => { obj[c] = state[c]; });
+                    promesa = ref.update(obj);
+                } else {
+                    const args = [];
+                    cambios.forEach(([campo, mesKey, tId, fecha, valor]) => {
+                        args.push(new firebase.firestore.FieldPath(campo, mesKey, tId, fecha));
+                        args.push(valor === null || valor === undefined ? firebase.firestore.FieldValue.delete() : valor);
+                    });
+                    promesa = ref.update.apply(ref, args);
+                }
+            } catch (e) {
+                promesa = Promise.reject(e);
+            }
+            promesa.catch(err => {
+                console.warn('Guardado parcial falló, se guarda el documento completo:', err);
+                return ref.set(this.docCompleto());
+            }).catch(console.error);
+        }
+        this.updateDashboard();
     },
 
     updateSelects: function() {
@@ -1162,13 +1238,14 @@ const app = {
         if(valActualT) selectTrabajador.value = valActualT;
 
         const selectObra = document.getElementById('select-obra-dia');
-        selectObra.innerHTML = '<option value="">Seleccione una obra...</option>';
+        selectObra.innerHTML = '<option value="">(Sin obra / no trabajó)</option>';
         state.obras.filter(o => o.estado === 'Activa').forEach(o => {
             const opt = document.createElement('option');
             opt.value = o.id;
             opt.innerText = o.nombre;
             selectObra.appendChild(opt);
         });
+        this.renderPincelBar();
     },
 
     // --- Dashboard ---
@@ -1238,6 +1315,13 @@ const app = {
         this.renderReporte();
     },
 
+    irMesActual: function() {
+        state.currentMesAsistencia = dayjs();
+        this.renderCalendario();
+        this.updateDashboard();
+        this.renderReporte();
+    },
+
     renderMiniCalendario: function(containerId, mesTarget) {
         const container = document.getElementById(containerId);
         if (!container) return;
@@ -1269,7 +1353,7 @@ const app = {
         
         for (let i = 1; i <= diasEnMes; i++) {
             const esDomingo = mesTarget.date(i).day() === 0;
-            const esFeriado = state.feriados[mesTarget.date(i).format('YYYY-MM-DD')];
+            const esFeriado = feriadoDe(mesTarget.date(i).format('YYYY-MM-DD'));
             let classList = '';
             if (esDomingo || esFeriado) classList = 'class="sunday"';
             
@@ -1281,20 +1365,25 @@ const app = {
     },
 
     renderCalendario: function() {
+        const mesTxt = state.currentMesAsistencia.format('MMMM');
         document.getElementById('mes-actual-year').innerText = state.currentMesAsistencia.format('YYYY');
-        document.getElementById('mes-actual-month').innerText = state.currentMesAsistencia.format('MMMM');
-        
+        document.getElementById('mes-actual-month').innerText = mesTxt;
+
         // Mini calendarios
         const prevMes = state.currentMesAsistencia.subtract(1, 'month');
         const nextMes = state.currentMesAsistencia.add(1, 'month');
         this.renderMiniCalendario('mini-calendar-prev', prevMes);
         this.renderMiniCalendario('mini-calendar-next', nextMes);
-        
+
         const trabajadorId = document.getElementById('select-trabajador-asistencia').value;
         const grid = document.getElementById('calendar-grid');
         const nombreTitulo = document.getElementById('nombre-trabajador-calendario');
         grid.innerHTML = '';
-        
+        this.prepararGestosCalendario(grid);
+
+        const pincelActivo = this.pincelValido();
+        grid.classList.toggle('modo-rapido', !!pincelActivo);
+
         if (trabajadorId) {
             const trabajador = state.trabajadores.find(t => t.id === trabajadorId);
             nombreTitulo.innerText = trabajador ? trabajador.nombre : '';
@@ -1305,98 +1394,97 @@ const app = {
         const inicioMes = state.currentMesAsistencia.startOf('month');
         const finMes = state.currentMesAsistencia.endOf('month');
         const diasEnMes = finMes.date();
-        
+        const hoyStr = dayjs().format('YYYY-MM-DD');
+
         // Calcular espacios vacíos al principio (Lunes = 1, Domingo = 0 -> 7)
         let diaSemanaInicio = inicioMes.day();
         diaSemanaInicio = diaSemanaInicio === 0 ? 7 : diaSemanaInicio;
-        
-        let weekCounter = 1;
-        // Insert first week cell
-        let weekCell = document.createElement('div');
-        weekCell.className = 'week-num-cell';
-        weekCell.innerText = weekCounter;
-        grid.appendChild(weekCell);
 
+        const mesKey = state.currentMesAsistencia.format('YYYY-MM');
+        const asisT = (state.asistencia[mesKey] || {})[trabajadorId] || {};
+        const adelT = (state.adelantos[mesKey] || {})[trabajadorId] || {};
+        const notasT = (state.notas[mesKey] || {})[trabajadorId] || {};
+
+        let weekCounter = 0;
+        let diasTrabajados = 0;
+        let colCounter = 7; // fuerza la primera fila
+
+        const nuevaSemana = () => {
+            weekCounter++;
+            const weekCell = document.createElement('div');
+            weekCell.className = 'week-num-cell';
+            weekCell.innerText = weekCounter;
+            weekCell.dataset.semana = weekCounter;
+            weekCell.title = 'Ingreso rápido: llenar Lun a Vie de esta semana';
+            weekCell.onclick = () => this.aplicarSemana(parseInt(weekCell.dataset.semana));
+            grid.appendChild(weekCell);
+            colCounter = 0;
+        };
+
+        nuevaSemana();
         for (let i = 1; i < diaSemanaInicio; i++) {
             const emptyCell = document.createElement('div');
             emptyCell.className = 'day-cell empty';
             grid.appendChild(emptyCell);
+            colCounter++;
         }
 
-        const mesKey = state.currentMesAsistencia.format('YYYY-MM');
-        let diasTrabajados = 0;
-        let colCounter = diaSemanaInicio - 1; // Days filled in first week
-
         for (let i = 1; i <= diasEnMes; i++) {
-            if (colCounter === 7) {
-                // New row
-                weekCounter++;
-                let newWeekCell = document.createElement('div');
-                newWeekCell.className = 'week-num-cell';
-                newWeekCell.innerText = weekCounter;
-                grid.appendChild(newWeekCell);
-                colCounter = 0;
-            }
+            if (colCounter === 7) nuevaSemana();
 
             const fecha = inicioMes.date(i);
             const fechaStr = fecha.format('YYYY-MM-DD');
             const esDomingo = fecha.day() === 0;
-            const esFeriado = state.feriados[fechaStr];
-            
+            const esFeriado = feriadoDe(fechaStr);
+
             const cell = document.createElement('div');
             cell.className = 'day-cell';
+            cell.dataset.fecha = fechaStr;
+            cell.dataset.semana = weekCounter;
             if (esDomingo) cell.classList.add('sunday');
+            if (fechaStr === hoyStr) cell.classList.add('hoy');
             if (esFeriado) {
                 cell.classList.add('feriado');
                 cell.title = esFeriado;
             }
 
-            cell.innerHTML = `<span class="day-number">${i}</span>`;
-            if (esFeriado) {
-                cell.innerHTML += `<div class="feriado-text">${esFeriado}</div>`;
-            }
+            let html = `<span class="day-number">${i}</span>`;
+            if (esFeriado) html += `<div class="feriado-text">${esc(esFeriado)}</div>`;
 
-            // Si hay un trabajador seleccionado, ver si asistió o tuvo adelanto
             if (trabajadorId) {
                 // Asistencia
-                if (state.asistencia[mesKey] && state.asistencia[mesKey][trabajadorId] && state.asistencia[mesKey][trabajadorId][fechaStr]) {
+                if (asisT[fechaStr]) {
                     cell.classList.add('asistio');
-                    const obraId = state.asistencia[mesKey][trabajadorId][fechaStr];
+                    const obraId = asisT[fechaStr];
                     const obra = state.obras.find(o => o.id === obraId);
-                    if (obra) {
-                        cell.innerHTML += `<div class="day-obra">${obra.nombre}</div>`;
-                    } else {
-                        cell.innerHTML += `<div class="day-obra">Obra Desconocida</div>`;
-                    }
+                    const color = this.colorObra(obraId);
+                    html += `<div class="day-obra" style="--obra-color:${color}">${obra ? esc(obra.nombre) : 'Obra Desconocida'}</div>`;
                     diasTrabajados++;
                 }
-                
+
                 // Adelanto
-                if (state.adelantos[mesKey] && state.adelantos[mesKey][trabajadorId] && state.adelantos[mesKey][trabajadorId][fechaStr]) {
-                    const adData = state.adelantos[mesKey][trabajadorId][fechaStr];
+                if (adelT[fechaStr]) {
                     cell.classList.add('adelanto-dia-cell');
-                    cell.innerHTML += `<div class="day-adelanto-badge">-$${adData.monto.toLocaleString('es-CL')}</div>`;
+                    html += `<div class="day-adelanto-badge">-$${(adelT[fechaStr].monto || 0).toLocaleString('es-CL')}</div>`;
                 }
-                
+
                 // Nota / Observación
-                if (state.notas[mesKey] && state.notas[mesKey][trabajadorId] && state.notas[mesKey][trabajadorId][fechaStr]) {
-                    cell.innerHTML += `<div style="position: absolute; top: 4px; left: 4px; color: #fbbf24; font-size: 1rem;" title="${state.notas[mesKey][trabajadorId][fechaStr]}"><i class="ph-fill ph-chat-text"></i></div>`;
+                if (notasT[fechaStr]) {
+                    html += `<div class="day-nota-icon" title="${esc(notasT[fechaStr])}"><i class="ph-fill ph-chat-text"></i></div>`;
                 }
             }
+            cell.innerHTML = html;
 
-            // Click event para registrar/modificar asistencia
+            // Toque: en modo rápido marca/desmarca el día; en modo detalle abre la ficha del día
             cell.onclick = () => {
-                if (!trabajadorId) {
-                    alert("Primero selecciona un trabajador de la lista.");
-                    return;
-                }
-                this.abrirModalAsistenciaDia(fechaStr, mesKey, trabajadorId);
+                if (Date.now() - ultimoArrastre < 400) return; // este click viene de soltar un arrastre
+                this.tocarDia(fechaStr);
             };
 
             grid.appendChild(cell);
             colCounter++;
         }
-        
+
         while (colCounter < 7) {
             const emptyCell = document.createElement('div');
             emptyCell.className = 'day-cell empty';
@@ -1409,19 +1497,337 @@ const app = {
         let adelanto = 0;
         if (trabajadorId) {
             const t = state.trabajadores.find(x => x.id === trabajadorId);
-            if (t) {
-                pagoTotal = diasTrabajados * t.sueldo;
-            }
-            if(state.adelantos[mesKey] && state.adelantos[mesKey][trabajadorId]) {
-                const diasAdelanto = state.adelantos[mesKey][trabajadorId];
-                for (const f in diasAdelanto) {
-                    adelanto += (diasAdelanto[f].monto || 0);
-                }
-            }
+            if (t) pagoTotal = diasTrabajados * t.sueldo;
+            for (const f in adelT) adelanto += (adelT[f].monto || 0);
         }
         document.getElementById('pago-acumulado-mes').innerText = formatoMoneda.format(pagoTotal);
         document.getElementById('adelanto-mes-texto').innerText = `-$${adelanto.toLocaleString('es-CL')}`;
         document.getElementById('pago-final-mes').innerText = formatoMoneda.format(Math.max(0, pagoTotal - adelanto));
+        const diasEl = document.getElementById('dias-trabajados-mes');
+        if (diasEl) diasEl.innerText = trabajadorId ? `${diasTrabajados} ${diasTrabajados === 1 ? 'día' : 'días'}` : '';
+
+        this.actualizarAyudaPincel();
+    },
+
+    // ================= INGRESO RÁPIDO =================
+    // Se elige una obra en la barra (el "pincel") y cada toque en el calendario marca el día.
+    // Solo escribe en state.asistencia con el mismo esquema de siempre:
+    // asistencia["YYYY-MM"][trabajadorId]["YYYY-MM-DD"] = obraId
+
+    colorObra: function(obraId) {
+        const idx = state.obras.findIndex(o => o.id === obraId);
+        return idx === -1 ? '#94a3b8' : COLORES_OBRA[idx % COLORES_OBRA.length];
+    },
+
+    // Devuelve el pincel actual solo si sigue siendo válido (obra activa o borrador)
+    pincelValido: function() {
+        if (state.pincel === PINCEL_BORRAR) return PINCEL_BORRAR;
+        if (state.pincel && state.obras.some(o => o.id === state.pincel && o.estado === 'Activa')) return state.pincel;
+        return '';
+    },
+
+    seleccionarPincel: function(valor) {
+        state.pincel = valor || '';
+        try { localStorage.setItem('ui_pincel', state.pincel); } catch (e) {}
+        this.renderPincelBar();
+        const grid = document.getElementById('calendar-grid');
+        if (grid) grid.classList.toggle('modo-rapido', !!this.pincelValido());
+        this.actualizarAyudaPincel();
+    },
+
+    renderPincelBar: function() {
+        const bar = document.getElementById('pincel-chips');
+        if (!bar) return;
+        const actual = this.pincelValido();
+        const activas = state.obras.filter(o => o.estado === 'Activa');
+
+        let html = `<button type="button" class="pincel-chip ${actual === '' ? 'activo' : ''}" data-pincel="">
+                        <i class="ph ph-note-pencil"></i><span>Detalle</span>
+                    </button>`;
+        activas.forEach(o => {
+            html += `<button type="button" class="pincel-chip ${actual === o.id ? 'activo' : ''}" data-pincel="${esc(o.id)}" style="--obra-color:${this.colorObra(o.id)}">
+                        <span class="pincel-dot"></span><span>${esc(o.nombre)}</span>
+                     </button>`;
+        });
+        html += `<button type="button" class="pincel-chip pincel-borrar ${actual === PINCEL_BORRAR ? 'activo' : ''}" data-pincel="${PINCEL_BORRAR}">
+                    <i class="ph ph-eraser"></i><span>Quitar</span>
+                 </button>`;
+        bar.innerHTML = html;
+        bar.querySelectorAll('.pincel-chip').forEach(btn => {
+            btn.onclick = () => this.seleccionarPincel(btn.dataset.pincel);
+        });
+
+        const acciones = document.getElementById('pincel-acciones');
+        if (acciones) acciones.style.display = (actual && actual !== PINCEL_BORRAR) ? 'flex' : 'none';
+    },
+
+    actualizarAyudaPincel: function(textoTemporal) {
+        const el = document.getElementById('pincel-ayuda');
+        if (!el) return;
+        if (textoTemporal) { el.innerText = textoTemporal; el.classList.add('destacado'); return; }
+        el.classList.remove('destacado');
+        const actual = this.pincelValido();
+        if (!actual) {
+            el.innerText = 'Elige una obra y toca los días para marcarlos. En "Detalle", al tocar un día se abre su ficha (adelanto y nota).';
+        } else if (actual === PINCEL_BORRAR) {
+            el.innerText = 'Toca un día (o arrastra un rango) para quitar la asistencia. Adelantos y notas no se borran.';
+        } else {
+            el.innerText = 'Toca un día para marcarlo. Mantén presionado y arrastra para un rango. Toca el N° de semana para llenar Lun a Vie.';
+        }
+    },
+
+    // ¿Se puede editar ya? Evita pisar la nube con datos locales viejos antes del primer sync.
+    puedeEditar: function() {
+        const trabajadorId = document.getElementById('select-trabajador-asistencia').value;
+        if (!trabajadorId) {
+            this.toast('Primero selecciona un trabajador.');
+            return null;
+        }
+        if (db && !cloudReady && Date.now() - inicioApp < 5000) {
+            this.toast('Sincronizando datos… intenta de nuevo en un segundo.');
+            return null;
+        }
+        return trabajadorId;
+    },
+
+    tocarDia: function(fechaStr) {
+        const trabajadorId = this.puedeEditar();
+        if (!trabajadorId) return;
+        const pincel = this.pincelValido();
+        const mesKey = fechaStr.slice(0, 7);
+
+        if (!pincel) {
+            this.abrirModalAsistenciaDia(fechaStr, mesKey, trabajadorId);
+            return;
+        }
+        const actual = ((state.asistencia[mesKey] || {})[trabajadorId] || {})[fechaStr];
+        if (pincel === PINCEL_BORRAR) {
+            if (!actual) { this.toast('Ese día no tiene asistencia.'); return; }
+            this.aplicarDias(trabajadorId, [fechaStr], null);
+        } else {
+            // Mismo día y misma obra = desmarcar
+            this.aplicarDias(trabajadorId, [fechaStr], actual === pincel ? null : pincel);
+        }
+    },
+
+    // Días hábiles entre dos fechas: omite domingos y feriados intermedios (los extremos siempre se incluyen)
+    diasDeRango: function(desde, hasta) {
+        if (desde > hasta) { const t = desde; desde = hasta; hasta = t; }
+        const out = [];
+        let d = dayjs(desde);
+        const fin = dayjs(hasta);
+        let guard = 0;
+        while ((d.isBefore(fin) || d.isSame(fin, 'day')) && guard++ < 400) {
+            const f = d.format('YYYY-MM-DD');
+            const extremo = f === desde || f === hasta;
+            if (extremo || (d.day() !== 0 && !feriadoDe(f))) out.push(f);
+            d = d.add(1, 'day');
+        }
+        return out;
+    },
+
+    aplicarSemana: function(numSemana) {
+        const pincel = this.pincelValido();
+        if (!pincel) { this.toast('Elige una obra arriba para llenar la semana completa.'); return; }
+        const trabajadorId = this.puedeEditar();
+        if (!trabajadorId) return;
+        const celdas = Array.from(document.querySelectorAll(`#calendar-grid .day-cell[data-semana="${numSemana}"]`));
+        let fechas = celdas.map(c => c.dataset.fecha);
+        const mesKey = state.currentMesAsistencia.format('YYYY-MM');
+        const asisT = (state.asistencia[mesKey] || {})[trabajadorId] || {};
+
+        if (pincel === PINCEL_BORRAR) {
+            fechas = fechas.filter(f => asisT[f]);
+            if (!fechas.length) { this.toast('Esa semana no tiene asistencia.'); return; }
+            this.aplicarDias(trabajadorId, fechas, null);
+        } else {
+            // Lun a Vie, sin feriados, y solo los días que estén vacíos
+            fechas = fechas.filter(f => { const dow = dayjs(f).day(); return dow >= 1 && dow <= 5 && !feriadoDe(f) && !asisT[f]; });
+            if (!fechas.length) { this.toast('La semana ya está completa (Lun a Vie).'); return; }
+            this.aplicarDias(trabajadorId, fechas, pincel);
+        }
+    },
+
+    // Llena los días vacíos del mes visible: hastaDia = 5 (Lun a Vie) o 6 (Lun a Sáb)
+    aplicarMes: function(hastaDia) {
+        const pincel = this.pincelValido();
+        if (!pincel || pincel === PINCEL_BORRAR) return;
+        const trabajadorId = this.puedeEditar();
+        if (!trabajadorId) return;
+        const mesKey = state.currentMesAsistencia.format('YYYY-MM');
+        const asisT = (state.asistencia[mesKey] || {})[trabajadorId] || {};
+        const fechas = Array.from(document.querySelectorAll('#calendar-grid .day-cell[data-fecha]'))
+            .map(c => c.dataset.fecha)
+            .filter(f => { const dow = dayjs(f).day(); return dow >= 1 && dow <= hastaDia && !feriadoDe(f) && !asisT[f]; });
+        if (!fechas.length) { this.toast('No quedan días vacíos por llenar en este mes.'); return; }
+        this.aplicarDias(trabajadorId, fechas, pincel);
+    },
+
+    // Núcleo del ingreso rápido: asigna (o quita si obraId es null) una lista de fechas y permite deshacer
+    aplicarDias: function(trabajadorId, fechas, obraId) {
+        if (!fechas || !fechas.length) return;
+        const previo = {};
+        fechas.forEach(f => {
+            const mk = f.slice(0, 7);
+            previo[f] = ((state.asistencia[mk] || {})[trabajadorId] || {})[f] || null;
+            if (obraId) {
+                if (!state.asistencia[mk]) state.asistencia[mk] = {};
+                if (!state.asistencia[mk][trabajadorId]) state.asistencia[mk][trabajadorId] = {};
+                state.asistencia[mk][trabajadorId][f] = obraId;
+            } else if (state.asistencia[mk] && state.asistencia[mk][trabajadorId]) {
+                delete state.asistencia[mk][trabajadorId][f];
+            }
+        });
+        this.guardarCambios(fechas.map(f => ['asistencia', f.slice(0, 7), trabajadorId, f, obraId || null]));
+        this.renderCalendario();
+
+        const n = fechas.length;
+        const obra = obraId ? state.obras.find(o => o.id === obraId) : null;
+        const txtDias = n === 1 ? `Día ${parseInt(fechas[0].slice(8))}` : `${n} días`;
+        const msg = obraId ? `${txtDias} → ${obra ? obra.nombre : 'obra'}` : `${txtDias}: asistencia quitada`;
+        this.toast(msg, () => {
+            Object.keys(previo).forEach(f => {
+                const mk = f.slice(0, 7);
+                if (previo[f]) {
+                    if (!state.asistencia[mk]) state.asistencia[mk] = {};
+                    if (!state.asistencia[mk][trabajadorId]) state.asistencia[mk][trabajadorId] = {};
+                    state.asistencia[mk][trabajadorId][f] = previo[f];
+                } else if (state.asistencia[mk] && state.asistencia[mk][trabajadorId]) {
+                    delete state.asistencia[mk][trabajadorId][f];
+                }
+            });
+            this.guardarCambios(Object.keys(previo).map(f => ['asistencia', f.slice(0, 7), trabajadorId, f, previo[f]]));
+            this.renderCalendario();
+            this.toast('Cambio deshecho.');
+        });
+    },
+
+    // --- Arrastre para marcar rangos (mouse en PC; mantener presionado y arrastrar en celular) ---
+    prepararGestosCalendario: function(grid) {
+        if (grid.dataset.gestos) return;
+        grid.dataset.gestos = '1';
+        const self = this;
+        const celdaEn = (x, y) => {
+            // elementsFromPoint: así el aviso inferior (toast) no tapa los días que quedan debajo
+            const els = document.elementsFromPoint ? document.elementsFromPoint(x, y) : [document.elementFromPoint(x, y)];
+            for (const el of els) {
+                const c = el && el.closest ? el.closest('.day-cell[data-fecha]') : null;
+                if (c && grid.contains(c)) return c;
+            }
+            return null;
+        };
+        const pintarPreview = () => {
+            grid.querySelectorAll('.rango-preview').forEach(c => c.classList.remove('rango-preview'));
+            if (!arrastre || !arrastre.activo) return;
+            const fechas = self.diasDeRango(arrastre.inicio, arrastre.fin);
+            fechas.forEach(f => {
+                const c = grid.querySelector(`.day-cell[data-fecha="${f}"]`);
+                if (c) c.classList.add('rango-preview');
+            });
+            self.actualizarAyudaPincel(`${fechas.length} ${fechas.length === 1 ? 'día' : 'días'} seleccionados: suelta para aplicar`);
+        };
+        const terminar = (aplicar) => {
+            if (!arrastre) return;
+            const a = arrastre;
+            clearTimeout(a.timer);
+            arrastre = null;
+            grid.classList.remove('arrastrando');
+            grid.querySelectorAll('.rango-preview').forEach(c => c.classList.remove('rango-preview'));
+            if (!a.activo) return;
+            ultimoArrastre = Date.now();
+            self.actualizarAyudaPincel();
+            if (!aplicar) return;
+            const trabajadorId = self.puedeEditar();
+            const pincel = self.pincelValido();
+            if (!trabajadorId || !pincel) return;
+            let fechas = self.diasDeRango(a.inicio, a.fin);
+            if (pincel === PINCEL_BORRAR) {
+                const mk = a.inicio.slice(0, 7);
+                const asisT = (state.asistencia[mk] || {})[trabajadorId] || {};
+                fechas = fechas.filter(f => asisT[f]);
+                if (!fechas.length) { self.toast('Ese rango no tiene asistencia.'); return; }
+                self.aplicarDias(trabajadorId, fechas, null);
+            } else {
+                self.aplicarDias(trabajadorId, fechas, pincel);
+            }
+        };
+        const activar = () => {
+            if (!arrastre) return;
+            arrastre.activo = true;
+            grid.classList.add('arrastrando');
+            if (navigator.vibrate) { try { navigator.vibrate(15); } catch (e) {} }
+            pintarPreview();
+        };
+
+        // Touch: mantener presionado ~0,3 s y arrastrar (un toque corto o un deslizamiento normal no activan nada)
+        grid.addEventListener('touchstart', (e) => {
+            if (!self.pincelValido() || e.touches.length !== 1) return;
+            const t = e.touches[0];
+            const c = celdaEn(t.clientX, t.clientY);
+            if (!c) return;
+            arrastre = { inicio: c.dataset.fecha, fin: c.dataset.fecha, x: t.clientX, y: t.clientY, activo: false, timer: setTimeout(activar, 300) };
+        }, { passive: true });
+        grid.addEventListener('touchmove', (e) => {
+            if (!arrastre) return;
+            const t = e.touches[0];
+            if (!arrastre.activo) {
+                // Se movió antes de tiempo: es un scroll normal
+                if (Math.abs(t.clientX - arrastre.x) > 10 || Math.abs(t.clientY - arrastre.y) > 10) terminar(false);
+                return;
+            }
+            if (e.cancelable) e.preventDefault();
+            const c = celdaEn(t.clientX, t.clientY);
+            if (c && c.dataset.fecha !== arrastre.fin) { arrastre.fin = c.dataset.fecha; pintarPreview(); }
+        }, { passive: false });
+        grid.addEventListener('touchend', (e) => {
+            if (arrastre && arrastre.activo && e.cancelable) e.preventDefault(); // evita el click fantasma
+            terminar(true);
+        });
+        grid.addEventListener('touchcancel', () => terminar(false));
+        grid.addEventListener('contextmenu', (e) => { if (self.pincelValido()) e.preventDefault(); });
+
+        // Mouse: presionar y arrastrar sobre los días
+        grid.addEventListener('mousedown', (e) => {
+            if (e.button !== 0 || !self.pincelValido()) return;
+            const c = celdaEn(e.clientX, e.clientY);
+            if (!c) return;
+            arrastre = { inicio: c.dataset.fecha, fin: c.dataset.fecha, activo: false, mouse: true };
+            e.preventDefault();
+        });
+        document.addEventListener('mousemove', (e) => {
+            if (!arrastre || !arrastre.mouse) return;
+            const c = celdaEn(e.clientX, e.clientY);
+            if (!c || c.dataset.fecha === arrastre.fin) return;
+            arrastre.fin = c.dataset.fecha;
+            if (!arrastre.activo) { arrastre.activo = true; grid.classList.add('arrastrando'); }
+            pintarPreview();
+        });
+        document.addEventListener('mouseup', () => { if (arrastre && arrastre.mouse) terminar(true); });
+    },
+
+    // Aviso inferior no bloqueante, con botón "Deshacer" opcional
+    toast: function(mensaje, onDeshacer) {
+        let el = document.getElementById('app-toast');
+        if (!el) {
+            el = document.createElement('div');
+            el.id = 'app-toast';
+            el.className = 'app-toast';
+            document.body.appendChild(el);
+        }
+        el.innerHTML = '';
+        const span = document.createElement('span');
+        span.innerText = mensaje;
+        el.appendChild(span);
+        if (onDeshacer) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.innerText = 'Deshacer';
+            btn.onclick = () => { onDeshacer(); };
+            el.appendChild(btn);
+        }
+        el.classList.add('visible');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.remove('visible'), onDeshacer ? 7000 : 3000);
     },
 
     abrirModalAsistenciaDia: function(fechaStr, mesKey, trabajadorId) {
@@ -1432,9 +1838,22 @@ const app = {
         const inputAdelanto = document.getElementById('input-adelanto-dia');
         const infoAdelanto = document.getElementById('info-adelanto-dia');
         
+        // Quitar opciones temporales de aperturas anteriores
+        selectObra.querySelectorAll('option[data-temporal]').forEach(o => o.remove());
+
         // Ver si ya hay asistencia registrada
         if (state.asistencia[mesKey] && state.asistencia[mesKey][trabajadorId] && state.asistencia[mesKey][trabajadorId][fechaStr]) {
-            selectObra.value = state.asistencia[mesKey][trabajadorId][fechaStr];
+            const obraActualId = state.asistencia[mesKey][trabajadorId][fechaStr];
+            // Si la obra ya no está activa no aparece en la lista: se agrega para no perder el registro al guardar
+            if (!Array.from(selectObra.options).some(o => o.value === obraActualId)) {
+                const obraActual = state.obras.find(o => o.id === obraActualId);
+                const opt = document.createElement('option');
+                opt.value = obraActualId;
+                opt.innerText = obraActual ? `${obraActual.nombre} (terminada)` : 'Obra desconocida';
+                opt.dataset.temporal = '1';
+                selectObra.appendChild(opt);
+            }
+            selectObra.value = obraActualId;
         } else {
             selectObra.value = "";
         }
@@ -1467,6 +1886,7 @@ const app = {
         const inputNota = document.getElementById('input-nota-dia').value.trim();
         const trabajadorId = document.getElementById('select-trabajador-asistencia').value;
         const mesKey = dayjs(fechaStr).format('YYYY-MM');
+        if (!trabajadorId || !fechaStr) return;
 
         // Guardar Asistencia
         if (obraId) {
@@ -1506,9 +1926,12 @@ const app = {
             }
         }
 
-        this.guardarDatos('asistencia', state.asistencia);
-        this.guardarDatos('adelantos', state.adelantos);
-        this.guardarDatos('notas', state.notas);
+        // Un solo guardado, solo con los datos de este día
+        const dia = (campo) => ((state[campo][mesKey] || {})[trabajadorId] || {})[fechaStr];
+        this.guardarCambios(['asistencia', 'adelantos', 'notas'].map(campo => {
+            const v = dia(campo);
+            return [campo, mesKey, trabajadorId, fechaStr, v === undefined ? null : v];
+        }));
 
         this.cerrarModal('modal-asistencia-dia');
         this.renderCalendario();
@@ -1519,21 +1942,17 @@ const app = {
         const fechaStr = document.getElementById('fecha-seleccionada').value;
         const trabajadorId = document.getElementById('select-trabajador-asistencia').value;
         const mesKey = dayjs(fechaStr).format('YYYY-MM');
+        if (!trabajadorId || !fechaStr) return;
 
-        if (state.asistencia[mesKey] && state.asistencia[mesKey][trabajadorId] && state.asistencia[mesKey][trabajadorId][fechaStr]) {
-            delete state.asistencia[mesKey][trabajadorId][fechaStr];
-            this.guardarDatos('asistencia', state.asistencia);
-        }
-        
-        if (state.adelantos[mesKey] && state.adelantos[mesKey][trabajadorId] && state.adelantos[mesKey][trabajadorId][fechaStr]) {
-            delete state.adelantos[mesKey][trabajadorId][fechaStr];
-            this.guardarDatos('adelantos', state.adelantos);
-        }
-        
-        if (state.notas[mesKey] && state.notas[mesKey][trabajadorId] && state.notas[mesKey][trabajadorId][fechaStr]) {
-            delete state.notas[mesKey][trabajadorId][fechaStr];
-            this.guardarDatos('notas', state.notas);
-        }
+        const cambios = [];
+        ['asistencia', 'adelantos', 'notas'].forEach(campo => {
+            const delTrab = (state[campo][mesKey] || {})[trabajadorId];
+            if (delTrab && delTrab[fechaStr] !== undefined) {
+                delete delTrab[fechaStr];
+                cambios.push([campo, mesKey, trabajadorId, fechaStr, null]);
+            }
+        });
+        this.guardarCambios(cambios);
 
         this.cerrarModal('modal-asistencia-dia');
         this.renderCalendario();
@@ -1550,15 +1969,10 @@ const app = {
             selectObra.appendChild(opt);
         });
 
-        // Configurar fecha por defecto a hoy
-        const hoyStr = dayjs().format('YYYY-MM-DD');
-        document.getElementById('fecha-masiva-desde').value = hoyStr;
-        document.getElementById('fecha-masiva-hasta').value = hoyStr;
-
         // Llenar lista de trabajadores
         const listaCont = document.getElementById('lista-trabajadores-masiva');
         listaCont.innerHTML = '';
-        
+
         if (state.trabajadores.length === 0) {
             listaCont.innerHTML = '<p style="color:var(--text-muted); font-size:0.9rem;">No hay trabajadores registrados.</p>';
         } else {
@@ -1566,14 +1980,74 @@ const app = {
                 const label = document.createElement('label');
                 label.className = 'checkbox-item';
                 label.innerHTML = `
-                    <input type="checkbox" class="chk-trabajador-masiva" value="${t.id}">
-                    <span>${t.nombre} - ${t.especialidad}</span>
+                    <input type="checkbox" class="chk-trabajador-masiva" value="${esc(t.id)}" onchange="app.actualizarResumenMasivo()">
+                    <span>${esc(t.nombre)} <small>${esc(t.especialidad)}</small></span>
                 `;
                 listaCont.appendChild(label);
             });
         }
 
         this.abrirModal('modal-asistencia-masiva');
+
+        // Valores por defecto (después de abrirModal)
+        const pincel = this.pincelValido();
+        if (pincel && pincel !== PINCEL_BORRAR) selectObra.value = pincel;
+        const chkOmitir = document.getElementById('chk-masiva-omitir');
+        const chkRespetar = document.getElementById('chk-masiva-respetar');
+        if (chkOmitir) chkOmitir.checked = true;
+        if (chkRespetar) chkRespetar.checked = true;
+        if (state.currentTrabajadorAsistencia) {
+            const chk = listaCont.querySelector(`.chk-trabajador-masiva[value="${state.currentTrabajadorAsistencia}"]`);
+            if (chk) chk.checked = true;
+        }
+        this.rangoMasivo('hoy');
+    },
+
+    // Atajos de fechas del ingreso masivo
+    rangoMasivo: function(tipo) {
+        const hoy = dayjs();
+        const lunes = hoy.subtract((hoy.day() + 6) % 7, 'day');
+        let desde = hoy, hasta = hoy;
+        if (tipo === 'ayer') { desde = hasta = hoy.subtract(1, 'day'); }
+        if (tipo === 'semana') { desde = lunes; hasta = lunes.add(5, 'day'); }
+        if (tipo === 'semana-pasada') { desde = lunes.subtract(7, 'day'); hasta = lunes.subtract(2, 'day'); }
+        if (tipo === 'mes') { desde = state.currentMesAsistencia.startOf('month'); hasta = state.currentMesAsistencia.endOf('month'); }
+        document.getElementById('fecha-masiva-desde').value = desde.format('YYYY-MM-DD');
+        document.getElementById('fecha-masiva-hasta').value = hasta.format('YYYY-MM-DD');
+        document.querySelectorAll('#rango-masivo-chips .mini-chip').forEach(c => c.classList.toggle('activo', c.dataset.rango === tipo));
+        this.actualizarResumenMasivo();
+    },
+
+    marcarTodosMasiva: function(valor) {
+        document.querySelectorAll('.chk-trabajador-masiva').forEach(c => { c.checked = valor; });
+        this.actualizarResumenMasivo();
+    },
+
+    // Fechas que realmente se van a ingresar según el rango y las opciones marcadas
+    fechasMasivas: function() {
+        const desde = document.getElementById('fecha-masiva-desde').value;
+        const hasta = document.getElementById('fecha-masiva-hasta').value;
+        if (!desde || !hasta || hasta < desde) return [];
+        const chk = document.getElementById('chk-masiva-omitir');
+        const omitir = chk ? chk.checked : false;
+        const out = [];
+        let d = dayjs(desde);
+        const fin = dayjs(hasta);
+        let guard = 0;
+        while ((d.isBefore(fin) || d.isSame(fin, 'day')) && guard++ < 400) {
+            const f = d.format('YYYY-MM-DD');
+            if (!omitir || (d.day() !== 0 && !feriadoDe(f))) out.push(f);
+            d = d.add(1, 'day');
+        }
+        return out;
+    },
+
+    actualizarResumenMasivo: function() {
+        const el = document.getElementById('resumen-masivo');
+        if (!el) return;
+        const nDias = this.fechasMasivas().length;
+        const nTrab = document.querySelectorAll('.chk-trabajador-masiva:checked').length;
+        el.innerText = `${nDias} ${nDias === 1 ? 'día' : 'días'} × ${nTrab} ${nTrab === 1 ? 'trabajador' : 'trabajadores'} = ${nDias * nTrab} jornadas`;
     },
 
     guardarAsistenciaMasiva: function() {
@@ -1585,48 +2059,64 @@ const app = {
             alert('Por favor selecciona el rango de fechas (Desde y Hasta).');
             return;
         }
-
+        if (fechaHastaStr < fechaDesdeStr) {
+            alert('La fecha "Hasta" no puede ser anterior a la fecha "Desde".');
+            return;
+        }
         if (!obraId) {
             alert('Por favor selecciona una obra.');
             return;
         }
-
         const checkboxes = document.querySelectorAll('.chk-trabajador-masiva:checked');
         if (checkboxes.length === 0) {
             alert('Por favor selecciona al menos un trabajador.');
             return;
         }
-
-        const fechaInicio = dayjs(fechaDesdeStr);
-        const fechaFin = dayjs(fechaHastaStr);
-
-        if (fechaFin.isBefore(fechaInicio)) {
-            alert('La fecha "Hasta" no puede ser anterior a la fecha "Desde".');
+        if (db && !cloudReady && Date.now() - inicioApp < 5000) {
+            this.toast('Sincronizando datos… intenta de nuevo en un segundo.');
             return;
         }
 
-        let currentDate = fechaInicio;
-        while (currentDate.isBefore(fechaFin) || currentDate.isSame(fechaFin, 'day')) {
-            const fechaStr = currentDate.format('YYYY-MM-DD');
-            const mesKey = currentDate.format('YYYY-MM');
+        const fechas = this.fechasMasivas();
+        const chkRespetar = document.getElementById('chk-masiva-respetar');
+        const respetar = chkRespetar ? chkRespetar.checked : false;
+        const previo = []; // para deshacer
+        let jornadas = 0;
 
-            if (!state.asistencia[mesKey]) state.asistencia[mesKey] = {};
-
+        fechas.forEach(fechaStr => {
+            const mesKey = fechaStr.slice(0, 7);
             checkboxes.forEach(chk => {
                 const tId = chk.value;
+                const actual = ((state.asistencia[mesKey] || {})[tId] || {})[fechaStr] || null;
+                if (respetar && actual) return;
+                if (actual === obraId) return;
+                previo.push([mesKey, tId, fechaStr, actual]);
+                if (!state.asistencia[mesKey]) state.asistencia[mesKey] = {};
                 if (!state.asistencia[mesKey][tId]) state.asistencia[mesKey][tId] = {};
                 state.asistencia[mesKey][tId][fechaStr] = obraId;
+                jornadas++;
             });
-            
-            currentDate = currentDate.add(1, 'day');
+        });
+
+        this.cerrarModal('modal-asistencia-masiva');
+        if (jornadas === 0) {
+            this.toast('No había días nuevos que ingresar en ese rango.');
+            return;
         }
 
-        this.guardarDatos('asistencia', state.asistencia);
-        this.cerrarModal('modal-asistencia-masiva');
-        this.updateDashboard();
-        if (state.currentTrabajadorAsistencia) this.renderCalendario();
-        
-        alert(`Se guardó la asistencia de ${checkboxes.length} trabajador(es) correctamente.`);
+        this.guardarCambios(previo.map(([mesKey, tId, fechaStr]) => ['asistencia', mesKey, tId, fechaStr, obraId]));
+        this.renderCalendario();
+
+        this.toast(`${jornadas} ${jornadas === 1 ? 'jornada ingresada' : 'jornadas ingresadas'} (${checkboxes.length} trab.)`, () => {
+            previo.forEach(([mesKey, tId, fechaStr, antes]) => {
+                if (!state.asistencia[mesKey] || !state.asistencia[mesKey][tId]) return;
+                if (antes) state.asistencia[mesKey][tId][fechaStr] = antes;
+                else delete state.asistencia[mesKey][tId][fechaStr];
+            });
+            this.guardarCambios(previo.map(([mesKey, tId, fechaStr, antes]) => ['asistencia', mesKey, tId, fechaStr, antes]));
+            this.renderCalendario();
+            this.toast('Ingreso masivo deshecho.');
+        });
     }
 };
 
@@ -1635,6 +2125,6 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 window.onerror = function(msg, url, lineNo, columnNo, error) {
-    alert("Error JS: " + msg + "\nLinea: " + lineNo);
+    console.error('Error JS:', msg, 'línea', lineNo, error);
     return false;
 };
