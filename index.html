@@ -17,7 +17,7 @@
         // Apariencia antes de pintar (evita parpadeo): auto / claro / oscuro
         (function () { try { var t = localStorage.getItem('ui_tema'); if (t === 'claro' || t === 'oscuro') document.documentElement.setAttribute('data-tema', t); } catch (e) {} })();
     </script>
-    <link rel="stylesheet" href="styles.css?v=39">
+    <link rel="stylesheet" href="styles.css?v=40">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
     <script src="https://cdn.jsdelivr.net/npm/dayjs@1/dayjs.min.js"></script>
@@ -521,53 +521,12 @@
     </div>
 
 
-        <section id="worker-viewer" class="tema-oscuro" style="display: none; height: 100vh; overflow-y: auto; width: 100%; background: var(--bg-main); padding-bottom: 50px;">
-        <div class="worker-viewer-container" style="max-width: 500px; margin: 0 auto; padding: 20px;">
-            <div class="viewer-header" style="text-align: center; margin-bottom: 25px;">
-                <div class="logo-placeholder" style="width: 60px; height: 60px; background: rgba(59, 130, 246, 0.1); border-radius: 50%; margin: 0 auto 15px; display: flex; align-items: center; justify-content: center;">
-                    <i class="ph ph-user-circle" style="font-size: 40px; color: var(--primary);"></i>
-                </div>
-                <h2 id="wv-nombre" style="font-size: 1.5rem; margin-bottom: 5px; color: var(--text-main);">Nombre</h2>
-                <p id="wv-rut" style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 15px;">RUT</p>
-                <div style="margin-bottom: 15px;">
-                    <select id="wv-mes-selector" style="background: rgba(59, 130, 246, 0.1); color: var(--primary); border: 1px solid rgba(59, 130, 246, 0.3); border-radius: 100px; padding: 6px 15px; font-weight: 600; font-size: 0.85rem; outline: none; cursor: pointer;" onchange="app.cambiarMesWorker(this.value)">
-                    </select>
-                </div>
-            </div>
-
-            <div class="resumen-asistencia-boxes" style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 25px;">
-                <div style="padding: 15px; background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.05); border-radius: var(--radius-lg); text-align: center;">
-                    <p style="font-size: 0.75rem; color: var(--text-muted); margin-bottom: 5px;">Días Asistidos</p>
-                    <p id="wv-dias" style="font-size: 1.3rem; font-weight: 700; color: var(--text-main);">0</p>
-                </div>
-                <div style="padding: 15px; background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.2); border-radius: var(--radius-lg); text-align: center;">
-                    <p style="font-size: 0.75rem; color: var(--text-muted); margin-bottom: 5px;">Adelantos</p>
-                    <p id="wv-adelantos" style="font-size: 1.3rem; font-weight: 700; color: var(--danger);">$0</p>
-                </div>
-                <div style="grid-column: span 2; padding: 20px; background: linear-gradient(145deg, rgba(59, 130, 246, 0.15), rgba(59, 130, 246, 0.05)); border: 1px solid rgba(59, 130, 246, 0.3); border-radius: var(--radius-lg); text-align: center; box-shadow: 0 10px 25px rgba(0,0,0,0.2);">
-                    <p style="font-size: 0.85rem; color: var(--primary); margin-bottom: 5px; text-transform: uppercase; letter-spacing: 1px;">Total a Pagar</p>
-                    <p id="wv-total" style="font-size: 2.2rem; font-weight: 800; color: #fff; text-shadow: 0 2px 10px rgba(59, 130, 246, 0.5);">$0</p>
-                    <p id="wv-sueldo-base" style="font-size: 0.7rem; color: var(--text-muted); margin-top: 10px;">Basado en $0 / día</p>
-                </div>
-            </div>
-
-            <div style="background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.05); border-radius: var(--radius-lg); padding: 15px; margin-bottom: 25px;">
-                <h3 style="font-size: 1rem; margin-bottom: 15px; display: flex; align-items: center; gap: 8px;">
-                    <i class="ph ph-calendar-check" style="color: var(--primary);"></i> Calendario
-                </h3>
-                <div class="calendar-grid" id="wv-calendar" style="margin-bottom: 0;"></div>
-            </div>
-
-            <div id="wv-notas-container" style="display: none; background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.05); border-radius: var(--radius-lg); padding: 15px;">
-                <h3 style="font-size: 1rem; margin-bottom: 15px; display: flex; align-items: center; gap: 8px;">
-                    <i class="ph ph-chat-text" style="color: #eab308;"></i> Observaciones
-                </h3>
-                <div id="wv-notas-list" style="display: flex; flex-direction: column; gap: 10px;"></div>
-            </div>
-            
-            <div style="text-align: center; margin-top: 30px; font-size: 0.7rem; color: var(--text-muted); opacity: 0.5;">
-                Generado por Asistencia de Obras App
-            </div>
+        <section id="worker-viewer" style="display: none;">
+        <div class="wv">
+            <header class="wv-top">
+                <img src="logo-empresa.png" alt="MYP Construcciones" class="wv-logo">
+            </header>
+            <div id="wv-contenido"><div class="wv-cargando">Cargando tu asistencia…</div></div>
         </div>
     </section>
 
@@ -576,7 +535,7 @@
     <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
 
     <!-- App Logic -->
-    <script src="app.js?v=43"></script>
+    <script src="app.js?v=44"></script>
     <script>
         // Registrar Service Worker
         if ('serviceWorker' in navigator) {

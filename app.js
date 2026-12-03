@@ -64,7 +64,7 @@ let cloudReady = false;      // true cuando llegó el primer snapshot de Firesto
 let arrastre = null;         // estado del arrastre de rango en el calendario
 let ultimoArrastre = 0;      // para ignorar el click que sigue a un arrastre
 let toastTimer = null;
-const APP_VERSION = 'v65';
+const APP_VERSION = 'v66';
 let listaEstado = null;       // estado de la hoja "Pasar lista"
 const CAMPOS = ['trabajadores', 'obras', 'asistencia', 'adelantos', 'notas', 'feriados'];
 let syncBloqueada = false;   // true mientras este dispositivo tenga datos sin subir y no se haya resuelto
@@ -545,240 +545,186 @@ const app = {
     },
 
     // --- WORKER VIEWER & SHARING ---
+    // =====================================================================
+    //  v66 — Visor público del trabajador (link en vivo), estilo iOS
+    //  Formato de links sin cambios: ?worker=<id>&m=<mes>&y=<año>  y  ?resumen=<base64>
+    // =====================================================================
     compartirResumen: function() {
         if (!state.currentTrabajadorAsistencia || !state.currentMesAsistencia) return;
-        
         const trabajador = state.trabajadores.find(t => t.id === state.currentTrabajadorAsistencia);
         if (!trabajador) return;
 
         const dateKey = state.currentMesAsistencia.format('YYYY-MM');
         const m = state.currentMesAsistencia.month() + 1;
         const y = state.currentMesAsistencia.year();
-
-        const data = {
-            t: { n: trabajador.nombre, r: trabajador.rut, s: trabajador.sueldo },
-            m: m,
-            y: y,
-            a: (state.asistencia[dateKey] || {})[state.currentTrabajadorAsistencia] || {},
-            ad: (state.adelantos[dateKey] || {})[state.currentTrabajadorAsistencia] || {},
-            n: (state.notas[dateKey] || {})[state.currentTrabajadorAsistencia] || {},
-            f: state.feriados || {}
-        };
-
-        const text = `Hola ${trabajador.nombre}, aquí puedes ver en vivo tu resumen de asistencia de ${meses[m - 1]} ${y}.`;
         let url = '';
         if (typeof db !== 'undefined' && db) {
             url = `${window.location.origin}${window.location.pathname}?worker=${trabajador.id}&m=${m}&y=${y}`;
         } else {
-            const base64Data = btoa(encodeURIComponent(JSON.stringify(data)));
-            url = `${window.location.origin}${window.location.pathname}?resumen=${base64Data}`;
+            const data = {
+                t: { n: trabajador.nombre, r: trabajador.rut, s: trabajador.sueldo },
+                m, y,
+                a: (state.asistencia[dateKey] || {})[trabajador.id] || {},
+                ad: (state.adelantos[dateKey] || {})[trabajador.id] || {},
+                n: (state.notas[dateKey] || {})[trabajador.id] || {},
+                f: state.feriados || {},
+                o: state.obras || []
+            };
+            url = `${window.location.origin}${window.location.pathname}?resumen=${btoa(encodeURIComponent(JSON.stringify(data)))}`;
         }
-
+        const text = `Hola ${this.primerNombre(trabajador.nombre)}, aquí puedes ver en vivo tus días trabajados y lo que te corresponde de ${meses[m - 1]} ${y}:`;
+        const copiar = () => {
+            const listo = () => this.toast('Link copiado. Pégalo en WhatsApp.');
+            if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(`${text} ${url}`).then(listo, () => prompt('Copia este enlace:', url));
+            else prompt('Copia este enlace:', url);
+        };
         if (navigator.share) {
-            navigator.share({
-                title: 'Resumen de Asistencia',
-                text: text,
-                url: url
-            }).catch(err => {
-                console.error("Error compartiendo:", err);
-                prompt('Copia este enlace para compartir el resumen:', url);
-            });
+            navigator.share({ title: 'Mi asistencia', text, url }).catch(err => { if (err && err.name !== 'AbortError') copiar(); });
         } else {
-            prompt('Copia este enlace para compartir el resumen:', url);
+            copiar();
         }
+    },
+
+    wvMensaje: function(icono, titulo, texto) {
+        const cont = document.getElementById('wv-contenido');
+        if (cont) cont.innerHTML = `<div class="wv-mensaje"><i class="ph-duotone ${icono}"></i><h2>${esc(titulo)}</h2><p>${esc(texto)}</p></div>`;
     },
 
     setupWorkerLiveViewer: function(wId, m, y) {
+        window.currentWorkerId = wId;
+        window.currentWorkerMes = `${y}-${String(m).padStart(2, '0')}`;
         db.collection('appData').doc('estado').onSnapshot(doc => {
-            if (doc.exists) {
-                const cloudData = doc.data();
-                window.currentWorkerCloudData = cloudData;
-                window.currentWorkerId = wId;
-                
-                const dateKey = `${y}-${String(m).padStart(2, '0')}`;
-                const trabajador = (cloudData.trabajadores || []).find(t => t.id === wId);
-                
-                if (!trabajador) {
-                    document.body.innerHTML = "<h2 style='text-align:center; padding: 50px; color:white;'>Trabajador no encontrado.</h2>";
-                    return;
-                }
-
-                // Generar opciones de meses (buscar todos los meses donde el trabajador tiene asistencia o adelantos, más el actual)
-                const selector = document.getElementById('wv-mes-selector');
-                selector.innerHTML = '';
-                const mesesDisponibles = new Set();
-                mesesDisponibles.add(dateKey); // Siempre añadir el mes pedido
-                
-                if(cloudData.asistencia) {
-                    Object.keys(cloudData.asistencia).forEach(mk => {
-                        if (cloudData.asistencia[mk][wId]) mesesDisponibles.add(mk);
-                    });
-                }
-                if(cloudData.adelantos) {
-                    Object.keys(cloudData.adelantos).forEach(mk => {
-                        if (cloudData.adelantos[mk][wId]) mesesDisponibles.add(mk);
-                    });
-                }
-                
-                Array.from(mesesDisponibles).sort().reverse().forEach(mk => {
-                    const [yy, mm] = mk.split('-');
-                    const nombreMes = meses[parseInt(mm) - 1];
-                    const opt = document.createElement('option');
-                    opt.value = mk;
-                    opt.innerText = `${nombreMes} ${yy}`;
-                    if (mk === dateKey) opt.selected = true;
-                    selector.appendChild(opt);
-                });
-
-                const data = {
-                    t: { n: trabajador.nombre, r: trabajador.rut, s: trabajador.sueldo },
-                    m: parseInt(m),
-                    y: parseInt(y),
-                    a: (cloudData.asistencia || {})[dateKey]?.[wId] || {},
-                    ad: (cloudData.adelantos || {})[dateKey]?.[wId] || {},
-                    n: (cloudData.notas || {})[dateKey]?.[wId] || {},
-                    f: cloudData.feriados || {},
-                    o: cloudData.obras || []
-                };
-                
-                this.renderWorkerDOM(data);
-            }
+            if (!doc.exists) { this.wvMensaje('ph-cloud-slash', 'Sin datos', 'Todavía no hay información publicada.'); return; }
+            window.currentWorkerCloudData = doc.data();
+            this.cambiarMesWorker(window.currentWorkerMes, true);
+        }, err => {
+            console.error('Visor: error de conexión', err);
+            this.wvMensaje('ph-wifi-slash', 'No se pudo conectar', 'Revisa tu conexión a internet e intenta abrir el link otra vez.');
         });
     },
-    
-    cambiarMesWorker: function(mesKey) {
-        const [y, m] = mesKey.split('-');
+
+    cambiarMesWorker: function(mesKey, vivo) {
         const cloudData = window.currentWorkerCloudData;
         const wId = window.currentWorkerId;
+        if (!cloudData) return;
         const trabajador = (cloudData.trabajadores || []).find(t => t.id === wId);
-        
-        const data = {
-            t: { n: trabajador.nombre, r: trabajador.rut, s: trabajador.sueldo },
-            m: parseInt(m),
-            y: parseInt(y),
-            a: (cloudData.asistencia || {})[mesKey]?.[wId] || {},
-            ad: (cloudData.adelantos || {})[mesKey]?.[wId] || {},
-            n: (cloudData.notas || {})[mesKey]?.[wId] || {},
+        if (!trabajador) { this.wvMensaje('ph-user-circle-minus', 'Trabajador no encontrado', 'Este link ya no es válido. Pide uno nuevo a tu jefe de obra.'); return; }
+        window.currentWorkerMes = mesKey;
+        const [y, m] = mesKey.split('-');
+
+        // Meses disponibles: donde tenga asistencia o adelantos, más el pedido
+        const set = new Set([mesKey]);
+        ['asistencia', 'adelantos'].forEach(campo => Object.keys(cloudData[campo] || {}).forEach(mk => {
+            if ((cloudData[campo][mk] || {})[wId]) set.add(mk);
+        }));
+        const mesesDisp = Array.from(set).sort().reverse();
+
+        this.renderWorkerDOM({
+            t: { n: trabajador.nombre, r: trabajador.rut, s: trabajador.sueldo, e: trabajador.especialidad, id: wId },
+            m: parseInt(m), y: parseInt(y),
+            a: ((cloudData.asistencia || {})[mesKey] || {})[wId] || {},
+            ad: ((cloudData.adelantos || {})[mesKey] || {})[wId] || {},
+            n: ((cloudData.notas || {})[mesKey] || {})[wId] || {},
             f: cloudData.feriados || {},
             o: cloudData.obras || []
-        };
-        this.renderWorkerDOM(data);
+        }, { vivo: true, meses: mesesDisp, actual: mesKey });
+        if (vivo) {
+            const el = document.getElementById('wv-actualizado');
+            if (el) el.innerText = `Actualizado ${dayjs().format('DD/MM HH:mm')}`;
+        }
     },
 
     renderWorkerSummaryStatic: function(base64Data) {
         try {
             const data = JSON.parse(decodeURIComponent(atob(base64Data)));
-            this.renderWorkerDOM(data);
+            this.renderWorkerDOM(data, { vivo: false });
         } catch (e) {
-            console.error("Link inválido", e);
-            document.body.innerHTML = "<h2 style='text-align:center; padding: 50px; color:white;'>El enlace es inválido o está dañado.</h2>";
+            console.error('Link inválido', e);
+            this.wvMensaje('ph-link-break', 'Link dañado', 'El enlace está incompleto. Pide uno nuevo a tu jefe de obra.');
         }
     },
 
-    renderWorkerDOM: function(data) {
+    renderWorkerDOM: function(data, opts) {
+        opts = opts || {};
+        const cont = document.getElementById('wv-contenido');
+        if (!cont) return;
         try {
-            document.getElementById('wv-nombre').innerText = data.t.n;
-            document.getElementById('wv-rut').innerText = data.t.r;
-            // wv-mes se quitó del HTML
-            document.getElementById('wv-sueldo-base').innerText = `Basado en ${formatoMoneda.format(data.t.s)} / día`;
+            const obras = data.o || [];
+            const colorDe = (id) => { const i = obras.findIndex(o => o.id === id); return i === -1 ? 'var(--gray)' : COLORES_OBRA[i % COLORES_OBRA.length]; };
+            const nombreDe = (id) => { const o = obras.find(x => x.id === id); return o ? o.nombre : 'Faena'; };
+            const sueldo = parseInt(data.t.s) || 0;
+            const dias = Object.keys(data.a || {}).length;
+            const adelList = Object.keys(data.ad || {}).sort().map(f => ({ f, monto: (data.ad[f] && data.ad[f].monto) || 0 })).filter(x => x.monto);
+            const totalAd = adelList.reduce((a, x) => a + x.monto, 0);
+            const ganado = dias * sueldo;
+            const pagar = ganado - totalAd;
+            const mk = `${data.y}-${String(data.m).padStart(2, '0')}`;
+            const base = dayjs(mk + '-01');
+            const hoyStr = dayjs().format('YYYY-MM-DD');
+            const porObra = {};
+            Object.values(data.a || {}).forEach(o => { porObra[o] = (porObra[o] || 0) + 1; });
+            const notas = Object.keys(data.n || {}).sort().filter(f => data.n[f]);
+            const tId = data.t.id || data.t.n;
 
-            let diasAsistidos = Object.keys(data.a).length;
-            let totalAdelantos = 0;
-            
-            Object.values(data.ad).forEach(adelanto => {
-                totalAdelantos += adelanto.monto;
-            });
-
-            const totalBruto = diasAsistidos * data.t.s;
-            const totalPagar = totalBruto - totalAdelantos;
-
-            document.getElementById('wv-dias').innerText = diasAsistidos;
-            document.getElementById('wv-adelantos').innerText = formatoMoneda.format(totalAdelantos);
-            document.getElementById('wv-total').innerText = formatoMoneda.format(totalPagar);
-
-            const wvCalendar = document.getElementById('wv-calendar');
-            wvCalendar.innerHTML = '';
-            
-            const diasMes = new Date(data.y, data.m, 0).getDate();
-            const primerDia = new Date(data.y, data.m - 1, 1).getDay();
-            const startDay = primerDia === 0 ? 6 : primerDia - 1;
-
-            const diasSemana = ['LUN', 'MAR', 'MIE', 'JUE', 'VIE', 'SAB', 'DOM'];
-            wvCalendar.innerHTML += `<div class="cal-header-cell">W</div>`;
-            diasSemana.forEach(d => {
-                wvCalendar.innerHTML += `<div class="cal-header-cell">${d}</div>`;
-            });
-
-            let weekCounter = 1;
-            let rowLength = 0;
-
-            for (let i = 0; i < startDay; i++) {
-                if (i === 0) wvCalendar.innerHTML += `<div class="week-num-cell">${weekCounter}</div>`;
-                wvCalendar.innerHTML += `<div class="day-cell-empty"></div>`;
-                rowLength++;
+            // Calendario
+            const offset = (base.day() + 6) % 7;
+            let cal = '';
+            for (let i = 0; i < offset; i++) cal += '<div class="wv-cd vacio"></div>';
+            for (let d = 1; d <= base.daysInMonth(); d++) {
+                const f = base.date(d).format('YYYY-MM-DD');
+                const o = (data.a || {})[f];
+                const fer = (data.f || {})[f] || (data.f || {})[String(d)] || FERIADOS_BASE[f];
+                const dom = base.date(d).day() === 0;
+                const ad = (data.ad || {})[f];
+                cal += `<div class="wv-cd ${o ? 'on' : ''} ${dom || fer ? 'libre' : ''} ${f === hoyStr ? 'hoy' : ''}" ${o ? `style="--obra-color:${colorDe(o)}"` : ''}>
+                    <b>${d}</b>
+                    ${o ? `<span class="wv-cd-o">${esc(nombreDe(o))}</span>` : (fer ? `<span class="wv-cd-f">${esc(fer)}</span>` : '')}
+                    ${ad && ad.monto ? `<span class="wv-cd-ad">−${this.plataCorta(ad.monto)}</span>` : ''}
+                    ${(data.n || {})[f] ? '<i class="wv-cd-nota"></i>' : ''}
+                </div>`;
             }
 
-            for (let i = 1; i <= diasMes; i++) {
-                if (rowLength === 0) {
-                    wvCalendar.innerHTML += `<div class="week-num-cell">${weekCounter}</div>`;
-                }
+            const mesesChips = (opts.meses || []).length > 1 ? `<div class="chips-scroll wv-meses">${opts.meses.map(x => {
+                const t = dayjs(x + '-01').format('MMMM YYYY');
+                return `<button type="button" class="mini-chip ${x === opts.actual ? 'activo' : ''}" data-mk="${x}">${t.charAt(0).toUpperCase() + t.slice(1)}</button>`;
+            }).join('')}</div>` : '';
+            const mesTxt = base.format('MMMM YYYY');
 
-                const dKey = `${data.y}-${String(data.m).padStart(2, '0')}-${String(i).padStart(2, '0')}`;
-                const isFeriado = (data.f || {})[dKey] || (data.f || {})[i.toString()] || FERIADOS_BASE[dKey];
-                const hasAsist = !!data.a[dKey];
-                const hasNota = !!data.n[dKey];
+            cont.innerHTML = `
+                <div class="wv-hero">
+                    <span class="avatar lg" style="--av:${this.colorPersona(tId)}">${esc(this.iniciales(data.t.n))}</span>
+                    <h1>${esc(data.t.n)}</h1>
+                    <p>${[data.t.e, data.t.r].filter(Boolean).map(esc).join(' · ')}</p>
+                </div>
+                ${mesesChips}
+                <div class="wv-total">
+                    <span class="wv-total-l">Te corresponde · <span class="cap1">${mesTxt}</span></span>
+                    <span class="wv-total-v">${this.plata(pagar)}</span>
+                    <span class="wv-total-s">${dias} ${dias === 1 ? 'día' : 'días'} × ${this.plata(sueldo)}${totalAd ? ` − ${this.plata(totalAd)} en adelantos` : ''}</span>
+                </div>
+                <div class="tiles">
+                    <div class="tile"><b>${dias}</b><span>días</span></div>
+                    <div class="tile"><b>${this.plataCorta(ganado)}</b><span>ganado</span></div>
+                    <div class="tile rojo"><b>${this.plataCorta(totalAd)}</b><span>adelantos</span></div>
+                </div>
+                <div class="wv-card">
+                    <h3>Mis días</h3>
+                    <div class="wv-cal-h">${['L', 'M', 'M', 'J', 'V', 'S', 'D'].map((x, i) => `<span class="${i === 6 ? 'rojo' : ''}">${x}</span>`).join('')}</div>
+                    <div class="wv-cal">${cal}</div>
+                    ${Object.keys(porObra).length ? `<div class="wv-ley">${Object.keys(porObra).map(o => `<span style="--obra-color:${colorDe(o)}"><i class="wf-dot"></i>${esc(nombreDe(o))} · ${porObra[o]} ${porObra[o] === 1 ? 'día' : 'días'}</span>`).join('')}</div>` : '<p class="wv-nada">Aún no hay días registrados este mes.</p>'}
+                </div>
+                ${adelList.length ? `<div class="wv-card"><h3>Adelantos</h3>${adelList.map(a => `<div class="wv-fila"><span class="cap1">${dayjs(a.f).format('dddd D [de] MMMM')}</span><b class="rojo">−${this.plata(a.monto)}</b></div>`).join('')}
+                    <div class="wv-fila total"><span>Total</span><b class="rojo">−${this.plata(totalAd)}</b></div></div>` : ''}
+                ${notas.length ? `<div class="wv-card"><h3>Observaciones</h3>${notas.map(f => `<div class="wv-nota"><span>${dayjs(f).format('DD/MM')}</span>${esc(data.n[f])}</div>`).join('')}</div>` : ''}
+                <p class="wv-pie">${opts.vivo ? '<span class="wv-vivo"><i></i>En vivo</span> Se actualiza solo cada vez que se registra un día.<br><span id="wv-actualizado"></span>' : 'Resumen enviado por tu jefe de obra.'}</p>`;
 
-                const cell = document.createElement('div');
-                cell.className = 'day-cell wv-day-cell';
-                if (hasAsist) cell.classList.add('asistio');
-
-                let html = `<span class="day-number">${i}</span>`;
-                if (isFeriado) html += `<div class="feriado-text">${isFeriado}</div>`;
-                if (hasAsist) {
-                    const obraId = data.a[dKey];
-                    const obra = (data.o || []).find(ob => ob.id === obraId);
-                    const obraNombre = obra ? obra.nombre : 'Obra';
-                    html += `<div class="day-obra" style="font-size: 0.65rem; color: rgba(255,255,255,0.9); background: rgba(255,255,255,0.15); border-radius: 4px; padding: 2px 4px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1;">${obraNombre}</div>`;
-                }
-                
-                if (hasNota) html += `<i class="ph-fill ph-chat-text note-indicator" style="position: absolute; top: 4px; right: 4px; color: #eab308; font-size: 1rem;"></i>`;
-                
-                cell.innerHTML = html;
-                wvCalendar.appendChild(cell);
-
-                rowLength++;
-                if (rowLength === 7) {
-                    rowLength = 0;
-                    weekCounter++;
-                }
-            }
-
-            while (rowLength > 0 && rowLength < 7) {
-                wvCalendar.innerHTML += `<div class="day-cell-empty"></div>`;
-                rowLength++;
-            }
-
-            const notasContainer = document.getElementById('wv-notas-container');
-            const notasList = document.getElementById('wv-notas-list');
-            
-            const notasKeys = Object.keys(data.n);
-            if (notasKeys.length > 0) {
-                notasContainer.style.display = 'block';
-                notasList.innerHTML = '';
-                notasKeys.forEach(dKey => {
-                    const el = document.createElement('div');
-                    el.style.cssText = 'background: rgba(255,255,255,0.03); padding: 10px; border-radius: 6px; font-size: 0.85rem;';
-                    const dia = parseInt(dKey.split('-')[2]);
-                    el.innerHTML = `<strong style="color:var(--text-main); display:block; margin-bottom:3px;">Día ${dia}</strong><span style="color:var(--text-muted);">${data.n[dKey]}</span>`;
-                    notasList.appendChild(el);
-                });
-            } else {
-                notasContainer.style.display = 'none';
-            }
-
+            cont.querySelectorAll('.wv-meses .mini-chip').forEach(b => b.onclick = () => { this.cambiarMesWorker(b.dataset.mk); });
+            const act = cont.querySelector('.wv-meses .mini-chip.activo');
+            if (act && act.scrollIntoView) act.scrollIntoView({ inline: 'center', block: 'nearest' });
+            document.title = `${this.primerNombre(data.t.n)} · ${mesTxt}`;
         } catch (e) {
-            console.error("Link inválido", e);
-            document.body.innerHTML = "<h2 style='text-align:center; padding: 50px; color:white;'>El enlace es inválido o está dañado.</h2>";
+            console.error('Link inválido', e);
+            this.wvMensaje('ph-link-break', 'Link dañado', 'El enlace está incompleto. Pide uno nuevo a tu jefe de obra.');
         }
     },
 

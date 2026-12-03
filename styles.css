@@ -690,13 +690,6 @@ img { max-width: 100%; }
     .day-cell:not(.empty):not(.asistio):hover { background: var(--fill2); }
 }
 
-/* Visor del trabajador (siempre oscuro, mantiene sus estilos en línea) */
-#worker-viewer { background: var(--bg); color: var(--label); }
-#worker-viewer .calendar-grid { grid-auto-rows: minmax(64px, auto); gap: 4px; }
-.day-cell-empty { min-width: 0; }
-.wv-day-cell { cursor: default; }
-.note-indicator { position: absolute; top: 4px; right: 4px; color: var(--yellow); }
-
 /* ---------- Ingreso masivo ---------- */
 .checkbox-list-container { max-height: 34dvh; overflow-y: auto; }
 .checkbox-item { position: relative; display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 6px 16px; cursor: pointer; }
@@ -744,7 +737,7 @@ img { max-width: 100%; }
 }
 .sync-banner button { background: #fff; color: #B25E00; font-weight: 700; padding: 6px 12px; border-radius: 100px; flex-shrink: 0; }
 body.con-banner .main-content { padding-top: 52px; }
-body.con-banner #worker-viewer { padding-top: 52px; }
+body.con-banner #worker-viewer { padding-top: 40px; }
 
 /* ---------- Reportes (v65) ----------
    El documento es una "hoja" blanca (como una vista previa de Pages) que se ve
@@ -1005,3 +998,58 @@ body.con-banner #worker-viewer { padding-top: 52px; }
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---------- Visor del trabajador (v66) ---------- */
+#worker-viewer { height: 100vh; height: 100dvh; overflow-y: auto; -webkit-overflow-scrolling: touch; background: var(--bg); color: var(--label); }
+.wv { max-width: 520px; margin: 0 auto; padding: calc(14px + var(--safe-top)) 16px calc(30px + var(--safe-bottom)); }
+.wv-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.wv-logo { height: 40px; }
+.wv-vivo { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: var(--green); }
+.wv-vivo i { width: 8px; height: 8px; border-radius: 50%; background: var(--green); animation: latido 1.6s ease-in-out infinite; }
+@keyframes latido { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.35; transform: scale(0.8); } }
+.wv-hero { text-align: center; padding: 6px 0 14px; }
+.wv-hero .avatar { margin-bottom: 10px; }
+.wv-hero h1 { font-size: 26px; font-weight: 800; letter-spacing: -0.3px; line-height: 1.15; }
+.wv-hero p { color: var(--label2); font-size: 15px; margin-top: 3px; }
+.wv-meses { justify-content: flex-start; margin-bottom: 12px; }
+.wv-meses .mini-chip { background: var(--bg2); box-shadow: var(--shadow); }
+.wv-meses .mini-chip.activo { background: var(--blue); color: #fff; }
+.wv-total { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 20px 16px 18px; border-radius: 24px; margin-bottom: 12px; color: #fff; background: linear-gradient(150deg, #30D158, #0A9F5A); box-shadow: 0 10px 30px rgba(10, 159, 90, 0.25); }
+.wv-total-l { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; opacity: 0.9; }
+.wv-total-v { font-family: var(--font-round); font-size: 44px; font-weight: 800; letter-spacing: -0.8px; line-height: 1.1; margin: 4px 0 2px; font-variant-numeric: tabular-nums; }
+.wv-total-s { font-size: 13px; opacity: 0.9; }
+#worker-viewer .tile { background: var(--bg2); box-shadow: var(--shadow); }
+.wv-card { background: var(--bg2); border-radius: 20px; padding: 16px; margin-bottom: 12px; box-shadow: var(--shadow); }
+.wv-card h3 { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; color: var(--label2); margin-bottom: 10px; }
+.wv-cal-h, .wv-cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.wv-cal-h span { text-align: center; font-size: 11px; font-weight: 700; color: var(--label2); padding-bottom: 4px; }
+.wv-cal-h .rojo { color: var(--red); }
+.wv-cd { --obra-color: var(--blue); position: relative; min-height: 54px; border-radius: 10px; background: var(--bg3); padding: 4px 4px 3px; display: flex; flex-direction: column; overflow: hidden; }
+.wv-cd.vacio { background: transparent; }
+.wv-cd b { font-family: var(--font-round); font-size: 14px; font-weight: 700; line-height: 1; }
+.wv-cd.libre b { color: var(--red); }
+.wv-cd.on { background: var(--obra-color); color: #fff; }
+.wv-cd.on b { color: #fff; }
+.wv-cd.hoy { box-shadow: inset 0 0 0 2px var(--red); }
+.wv-cd-o { margin-top: auto; font-size: 8px; font-weight: 600; line-height: 1.1; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.wv-cd-f { margin-top: auto; font-size: 7px; font-weight: 700; color: var(--red); text-transform: uppercase; line-height: 1.1; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.wv-cd-ad { font-size: 8px; font-weight: 800; color: var(--red); white-space: nowrap; }
+.wv-cd.on .wv-cd-ad { color: #fff; }
+.wv-cd-nota { position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--orange); }
+.wv-cd.on .wv-cd-nota { background: #fff; }
+.wv-ley { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 12px; font-size: 13px; font-weight: 500; }
+.wv-ley span { display: inline-flex; align-items: center; gap: 6px; }
+.wv-nada { color: var(--label2); font-size: 14px; margin-top: 10px; text-align: center; }
+.wv-fila { display: flex; justify-content: space-between; gap: 10px; padding: 10px 0; border-top: 0.5px solid var(--sep); font-size: 15px; }
+.wv-fila:first-of-type { border-top: none; }
+.wv-fila.total { font-weight: 700; }
+.wv-fila .rojo, #worker-viewer .rojo { color: var(--red); }
+.wv-nota { background: color-mix(in srgb, var(--orange) 12%, transparent); border-radius: 12px; padding: 10px 12px; font-size: 14px; margin-top: 6px; }
+.wv-nota span { font-weight: 800; color: var(--orange); margin-right: 8px; }
+.wv-pie { text-align: center; font-size: 12px; color: var(--label2); margin-top: 18px; line-height: 1.5; }
+.wv-pie .wv-vivo { font-size: 12px; margin-right: 4px; }
+.wv-mensaje { text-align: center; padding: 60px 20px; }
+.wv-mensaje i { font-size: 64px; color: var(--label3); }
+.wv-mensaje h2 { font-size: 22px; margin: 12px 0 6px; }
+.wv-mensaje p { color: var(--label2); font-size: 15px; }
+.wv-cargando { text-align: center; padding: 80px 0; color: var(--label2); font-size: 15px; }
