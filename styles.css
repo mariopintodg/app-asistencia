@@ -746,31 +746,164 @@ img { max-width: 100%; }
 body.con-banner .main-content { padding-top: 52px; }
 body.con-banner #worker-viewer { padding-top: 52px; }
 
-/* ---------- Reportes ---------- */
-.report-filters .filtro-row:has(select[style*="display: none"]) { display: none; }
-#filtro-reporte-meses { padding: 10px 16px 12px; gap: 8px; flex-wrap: wrap; align-items: center; border-top: 0.5px solid var(--sep); }
-#filtro-reporte-meses label { background: var(--fill) !important; color: var(--label) !important; border: none !important; }
-.report-wrap { overflow-x: auto; border-radius: 18px; }
-.report-pdf-layout { background: white; color: #333; padding: 24px; font-family: -apple-system, 'Segoe UI', Tahoma, sans-serif; border-radius: 14px; max-width: 900px; margin: 0 auto; }
-.report-header-print { text-align: center; margin-bottom: 30px; border-bottom: 2px solid #1a237e; padding-bottom: 10px; }
-.report-header-print h2 { color: #1a237e; font-size: 1.6rem; margin-bottom: 5px; }
-.report-company-name { font-weight: bold; color: #555; font-size: 1.05rem; margin-bottom: 5px; }
-.report-period { color: #777; font-style: italic; text-transform: capitalize; }
-.report-metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 15px; margin-bottom: 30px; }
-.report-metric { background: #f8f9fa; border: 1px solid #e9ecef; padding: 15px; border-radius: 10px; text-align: center; }
-.report-metric.highlight { background: #e3f2fd; border-color: #bbdefb; }
-.report-metric .metric-label { display: block; font-size: 0.8rem; color: #666; text-transform: uppercase; font-weight: bold; margin-bottom: 5px; }
-.report-metric .metric-val { display: block; font-size: 1.4rem; font-weight: 900; color: #1a237e; }
-.report-table { width: 100%; border-collapse: collapse; margin-bottom: 40px; }
-.report-table th, .report-table td { border: 1px solid #ddd; padding: 9px 11px; text-align: left; font-size: 0.88rem; color: #333; }
-.report-table th { background-color: #1a237e; color: white; font-weight: bold; }
-.report-table tr:nth-child(even) { background-color: #f9f9f9; }
-.report-footer-print { margin-top: 50px; }
-.signatures { display: flex; justify-content: space-around; margin-bottom: 30px; }
-.signature-box { text-align: center; width: 250px; color: #333; }
-.signature-line { border-top: 1px solid #333; margin-bottom: 5px; }
-.print-date { text-align: right; font-size: 0.8rem; color: #888; }
-.empty-state-cell { color: #888; }
+/* ---------- Reportes (v65) ----------
+   El documento es una "hoja" blanca (como una vista previa de Pages) que se ve
+   igual en pantalla, en modo oscuro y en el PDF. Solo colores HEX/rgba: el
+   generador de PDF (html2canvas) no entiende color-mix ni oklch. */
+#seg-reporte { margin-bottom: 12px; }
+#seg-reporte button { font-size: 13px; }
+#rep-selector:empty { display: none; }
+.rep-strip { margin-bottom: 4px; }
+.rep-strip .strip-item.sin-datos { opacity: 0.45; }
+.rep-strip .avatar i { font-size: 22px; }
+.rep-chips { margin-bottom: 10px; }
+.rep-chips .chip-faena { background: var(--bg2); box-shadow: var(--shadow); }
+.rep-chips .chip-faena.activo { background: var(--obra-color); color: #fff; }
+.report-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 4px -4px 0; padding: 4px 4px 10px; }
+
+.rdoc { max-width: 860px; margin: 0 auto; color: #1C1C1E; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif; }
+.rd-page {
+    background: #FFFFFF;
+    border-radius: 20px;
+    padding: 30px 32px 22px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06), 0 10px 30px rgba(0, 0, 0, 0.08);
+    margin-bottom: 18px;
+    font-size: 13px; line-height: 1.4;
+    font-variant-numeric: tabular-nums;
+}
+.rd-head { display: flex; align-items: center; gap: 16px; padding-bottom: 16px; border-bottom: 1px solid #E5E5EA; margin-bottom: 18px; }
+.rd-logo { width: 74px; height: auto; flex-shrink: 0; }
+.rd-head-txt { min-width: 0; }
+.rd-kicker { font-size: 10.5px; font-weight: 700; color: #8E8E93; text-transform: uppercase; letter-spacing: 0.6px; }
+.rd-head h2 { font-size: 24px; font-weight: 800; letter-spacing: -0.3px; line-height: 1.15; margin: 2px 0 2px; color: #000; }
+.rd-sub { font-size: 14px; color: #636366; font-weight: 500; }
+.rd-banda { height: 5px; border-radius: 3px; margin: -8px 0 16px; }
+
+.rd-kpis { display: grid; gap: 10px; margin-bottom: 8px; }
+.rd-kpis-3 { grid-template-columns: repeat(3, 1fr); }
+.rd-kpis-4 { grid-template-columns: repeat(4, 1fr); }
+.rd-kpi { background: #F2F2F7; border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; min-width: 0; }
+.rd-kpi-l { font-size: 10.5px; font-weight: 700; color: #8E8E93; text-transform: uppercase; letter-spacing: 0.4px; }
+.rd-kpi-v { font-size: 21px; font-weight: 800; color: #000; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -0.3px; }
+.rd-kpi-n { font-size: 11px; color: #8E8E93; margin-top: 1px; }
+.rd-kpi.verde { background: rgba(52, 199, 89, 0.12); }
+.rd-kpi.verde .rd-kpi-v { color: #1E8E3E; }
+.rd-kpi.rojo .rd-kpi-v { color: #D70015; }
+
+.rd-h3 { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: 11px; font-weight: 800; color: #3A3A3C; text-transform: uppercase; letter-spacing: 0.6px; margin: 22px 0 10px; }
+.rd-h3 em { font-style: normal; font-weight: 600; color: #8E8E93; text-transform: none; letter-spacing: 0; font-size: 11.5px; }
+.rd-vacio { background: #F2F2F7; color: #8E8E93; border-radius: 12px; padding: 18px; text-align: center; font-size: 13px; margin: 10px 0; }
+.rd-rojo { color: #D70015; }
+.rd-gris { color: #8E8E93; }
+.rd-cap { text-transform: capitalize; }
+
+/* Barras verticales por día */
+.rd-barras { display: flex; align-items: flex-end; gap: 3px; height: 132px; padding: 0 2px; }
+.rd-bcol { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 3px; }
+.rd-btrack { width: 100%; max-width: 18px; flex: 1; display: flex; flex-direction: column-reverse; border-radius: 5px; overflow: hidden; background: #F2F2F7; }
+.rd-btrack i { display: block; width: 100%; }
+.rd-bnum { font-size: 9px; font-weight: 700; color: #3A3A3C; height: 12px; line-height: 12px; }
+.rd-bd { font-size: 9px; font-weight: 600; color: #8E8E93; }
+.rd-libre .rd-bd { color: #D70015; }
+.rd-libre .rd-btrack { background: #FCEBEC; }
+.rd-barras-mes { height: 150px; gap: 10px; }
+.rd-barras-mes .rd-btrack { max-width: 46px; border-radius: 8px; }
+.rd-barras-mes .rd-bd { text-transform: capitalize; font-size: 10px; }
+.rd-barras-mes .rd-bnum { font-size: 10px; }
+
+.rd-ley { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 10px; font-size: 11.5px; color: #3A3A3C; }
+.rd-ley span { display: inline-flex; align-items: center; gap: 6px; }
+.rd-ley i, .rd-hlab i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+
+/* Barras horizontales */
+.rd-stack { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: #F2F2F7; margin-bottom: 12px; }
+.rd-stack span { display: block; height: 100%; }
+.rd-hbars { display: flex; flex-direction: column; gap: 9px; }
+.rd-hrow { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) auto; align-items: center; gap: 12px; }
+.rd-hlab { display: flex; align-items: center; gap: 8px; font-weight: 600; min-width: 0; }
+.rd-hlab span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rd-htrack { height: 10px; border-radius: 5px; background: #F2F2F7; overflow: hidden; }
+.rd-htrack span { display: block; height: 100%; border-radius: 5px; }
+.rd-hval { font-weight: 700; text-align: right; white-space: nowrap; min-width: 92px; }
+.rd-hval small { font-weight: 600; color: #8E8E93; margin-left: 6px; font-size: 11px; }
+
+/* Tablas */
+.rd-tabla { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.rd-tabla th { font-size: 10.5px; font-weight: 700; color: #8E8E93; text-transform: uppercase; letter-spacing: 0.3px; text-align: left; padding: 6px 8px; border-bottom: 1px solid #E5E5EA; }
+.rd-tabla td { padding: 8px; border-bottom: 1px solid #F2F2F7; vertical-align: middle; color: #1C1C1E; }
+.rd-tabla .num { text-align: right; white-space: nowrap; }
+.rd-tabla tfoot td { font-weight: 800; border-top: 1.5px solid #1C1C1E; border-bottom: none; padding-top: 10px; }
+.rd-tabla-sm td { padding: 6px 4px; }
+.rd-persona { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.rd-persona > span:last-child { display: flex; flex-direction: column; min-width: 0; }
+.rd-persona small { color: #8E8E93; font-size: 11px; }
+.rd-av { width: 28px; height: 28px; border-radius: 50%; color: #fff; font-weight: 700; font-size: 11px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.rd-av-lg { width: 52px; height: 52px; font-size: 19px; }
+
+/* Ficha de trabajador */
+.rd-quien { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
+.rd-quien b { display: block; font-size: 18px; font-weight: 800; color: #000; }
+.rd-quien span { color: #636366; font-size: 13px; }
+.rd-dos { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 26px; }
+.rd-cal-h, .rd-cal-g { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.rd-cal-h span { text-align: center; font-size: 10px; font-weight: 700; color: #8E8E93; padding-bottom: 2px; }
+.rd-cd { position: relative; min-height: 40px; border-radius: 8px; background: #F2F2F7; padding: 3px 4px; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; }
+.rd-cd b { font-size: 11px; font-weight: 700; color: #3A3A3C; }
+.rd-cd-vacio { background: transparent; }
+.rd-cd-libre b { color: #D70015; }
+.rd-cd-on b { color: #fff; }
+.rd-cd-ad { font-size: 8.5px; font-weight: 800; color: #D70015; white-space: nowrap; }
+.rd-cd-on .rd-cd-ad { color: #fff; }
+.rd-cd-nota { position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: #FF9500; }
+.rd-cd-on .rd-cd-nota { background: #fff; }
+.rd-total-final { display: flex; align-items: center; justify-content: space-between; margin-top: 22px; padding: 14px 18px; border-radius: 14px; background: #1C1C1E; color: #fff; }
+.rd-total-final span { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: rgba(255, 255, 255, 0.75); }
+.rd-total-final b { font-size: 24px; font-weight: 800; }
+
+/* Tarja (trabajador × día) */
+.rd-tarja-wrap { overflow-x: auto; }
+.rd-tarja { border-collapse: collapse; width: 100%; font-size: 10px; }
+.rd-tarja th { font-weight: 700; color: #8E8E93; padding: 2px 0; text-align: center; min-width: 15px; }
+.rd-tarja td { text-align: center; padding: 3px 0; border-bottom: 1px solid #F2F2F7; }
+.rd-tarja td i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
+.rd-tarja td i.otra { background: #fff; border: 1.5px solid #C7C7CC; width: 8px; height: 8px; }
+.rd-tarja .rd-tarja-n { text-align: left; font-size: 11.5px; font-weight: 600; color: #1C1C1E; padding-right: 8px; white-space: nowrap; max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+.rd-tarja .num { padding-left: 6px; font-size: 11.5px; }
+
+.rd-notas { list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.rd-notas li { background: #FFF8E6; border-radius: 10px; padding: 8px 12px; font-size: 12.5px; }
+.rd-notas li span { font-weight: 800; color: #B25E00; margin-right: 8px; }
+.rd-notas li b { margin-right: 6px; }
+
+.rd-firmas { display: flex; gap: 40px; margin-top: 46px; }
+.rd-firma { flex: 1; text-align: center; font-size: 11.5px; color: #636366; }
+.rd-firma-l { border-top: 1px solid #1C1C1E; margin-bottom: 6px; }
+.rd-pie { margin-top: 22px; padding-top: 10px; border-top: 1px solid #F2F2F7; font-size: 10px; color: #AEAEB2; text-align: right; }
+
+/* Al generar el PDF: ancho fijo de hoja A4, sin sombras ni bordes redondeados */
+.rdoc.modo-pdf { width: 100%; max-width: none; margin: 0; }
+.rdoc.modo-pdf .rd-page { box-shadow: none; border-radius: 0; margin: 0; padding: 8px 6px 0; }
+.rdoc.modo-pdf .rd-tarja-wrap { overflow: visible; }
+
+@media (max-width: 699px) {
+    .rdoc:not(.modo-pdf) .rd-page { padding: 18px 16px 14px; border-radius: 16px; }
+    .rdoc:not(.modo-pdf) .rd-logo { width: 54px; }
+    .rdoc:not(.modo-pdf) .rd-head h2 { font-size: 20px; }
+    .rdoc:not(.modo-pdf) .rd-kpis-4 { grid-template-columns: repeat(2, 1fr); }
+    .rdoc:not(.modo-pdf) .rd-kpis-3 { grid-template-columns: repeat(3, 1fr); }
+    .rdoc:not(.modo-pdf) .rd-kpi-v { font-size: 18px; }
+    .rdoc:not(.modo-pdf) .rd-dos { grid-template-columns: 1fr; gap: 6px; }
+    .rdoc:not(.modo-pdf) .rd-hrow { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; }
+    .rdoc:not(.modo-pdf) .rd-htrack { grid-column: 1 / -1; grid-row: 2; }
+    .rdoc:not(.modo-pdf) .rd-barras { height: 110px; gap: 2px; }
+    .rdoc:not(.modo-pdf) .rd-bnum { font-size: 7.5px; }
+    .rdoc:not(.modo-pdf) .rd-bd { font-size: 7.5px; }
+    .rdoc:not(.modo-pdf) .rd-tabla th:nth-child(3), .rdoc:not(.modo-pdf) .rd-tabla td:nth-child(3) { display: none; }
+    .rdoc:not(.modo-pdf) .rd-tabla { font-size: 12px; }
+    .rdoc:not(.modo-pdf) .rd-tabla .rd-av { display: none; }
+    .rdoc:not(.modo-pdf) .rd-bd-x { visibility: hidden; }
+    .rdoc:not(.modo-pdf) .rd-firmas { gap: 18px; }
+}
 
 /* =====================================================================
    Celular y tablet vertical: barra de pestañas inferior
@@ -850,10 +983,6 @@ body.con-banner #worker-viewer { padding-top: 52px; }
     .sheet-body { padding-bottom: calc(22px + var(--safe-bottom)); }
     .sheet-tall .sheet-body { padding-bottom: 16px; }
 
-    .report-pdf-layout { padding: 14px; }
-    .report-metrics { grid-template-columns: 1fr 1fr; gap: 8px; }
-    .report-table th, .report-table td { padding: 6px 7px; font-size: 0.78rem; }
-    .signature-box { width: 45%; }
 
     .app-toast { bottom: calc(var(--tabbar-h) + 14px + var(--safe-bottom)); }
 }

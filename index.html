@@ -17,7 +17,7 @@
         // Apariencia antes de pintar (evita parpadeo): auto / claro / oscuro
         (function () { try { var t = localStorage.getItem('ui_tema'); if (t === 'claro' || t === 'oscuro') document.documentElement.setAttribute('data-tema', t); } catch (e) {} })();
     </script>
-    <link rel="stylesheet" href="styles.css?v=38">
+    <link rel="stylesheet" href="styles.css?v=39">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
     <script src="https://cdn.jsdelivr.net/npm/dayjs@1/dayjs.min.js"></script>
@@ -220,60 +220,32 @@
                     <div class="nav-top">
                         <span></span>
                         <div class="nav-actions">
-                            <button type="button" class="nav-pill tint" onclick="app.exportarPDF()"><i class="ph-bold ph-file-pdf"></i> PDF</button>
+                            <button type="button" class="nav-icon-btn" title="Descargar PDF" onclick="app.exportarPDF()"><i class="ph-bold ph-download-simple"></i></button>
+                            <button type="button" class="nav-pill tint" onclick="app.compartirReporte()"><i class="ph-bold ph-share-fat"></i> Compartir</button>
                         </div>
                     </div>
                     <h1>Reportes</h1>
                 </header>
 
-                <div class="month-mini">
-                    <button class="icon-btn" onclick="app.cambiarMesReporte(-1)"><i class="ph-bold ph-caret-left"></i></button>
-                    <span id="mes-reporte-actual">Mes</span>
-                    <button class="icon-btn" onclick="app.cambiarMesReporte(1)"><i class="ph-bold ph-caret-right"></i></button>
+                <div class="segmented" id="seg-reporte">
+                    <button type="button" data-tipo="general">General</button>
+                    <button type="button" data-tipo="trabajador">Trabajador</button>
+                    <button type="button" data-tipo="obra">Faena</button>
+                    <button type="button" data-tipo="obra-historico">Histórico</button>
                 </div>
 
-                <div class="group report-filters">
-                    <label class="row">
-                        <span class="row-label">Tipo</span>
-                        <select id="tipo-reporte" onchange="app.renderReporte()" class="row-select">
-                            <option value="general">Resumen general</option>
-                            <option value="obra">Detalle por faena (mes)</option>
-                            <option value="trabajador">Detalle por trabajador</option>
-                            <option value="obra-historico">Histórico de faena</option>
-                        </select>
-                    </label>
-                    <label class="row filtro-row">
-                        <span class="row-label">Faena</span>
-                        <select id="filtro-reporte-obra" onchange="app.renderReporte()" class="row-select" style="display: none;">
-                            <option value="">Seleccione una faena...</option>
-                        </select>
-                    </label>
-                    <label class="row filtro-row">
-                        <span class="row-label">Trabajador</span>
-                        <select id="filtro-reporte-trabajador" onchange="app.renderReporte()" class="row-select" style="display: none;">
-                            <option value="">Seleccione un trabajador...</option>
-                        </select>
-                    </label>
-                    <div id="filtro-reporte-meses" style="display: none;"></div>
+                <div class="month-mini" id="rep-mes-bar">
+                    <button class="icon-btn" title="Mes anterior" onclick="app.cambiarMesReporte(-1)"><i class="ph-bold ph-caret-left"></i></button>
+                    <span id="mes-reporte-actual">Mes</span>
+                    <button class="icon-btn" title="Mes siguiente" onclick="app.cambiarMesReporte(1)"><i class="ph-bold ph-caret-right"></i></button>
                 </div>
+
+                <div id="rep-selector"></div>
 
                 <div class="report-wrap">
-                    <div id="reporte-pdf-container" class="report-pdf-layout">
-                        <div class="report-header-print">
-                            <h2>Resumen de Asistencia y Pagos</h2>
-                            <p class="report-company-name">Constructora / Contratista</p>
-                            <p class="report-period" id="report-period-text">Período</p>
-                        </div>
-                        <div id="report-dynamic-content"></div>
-                        <div class="report-footer-print mt-5">
-                            <div class="signatures">
-                                <div class="signature-box"><div class="signature-line"></div><p>Firma Supervisor</p></div>
-                                <div class="signature-box"><div class="signature-line"></div><p>Firma Administrador</p></div>
-                            </div>
-                            <p class="print-date" id="report-print-date">Generado el: --</p>
-                        </div>
-                    </div>
+                    <div id="reporte-pdf-container" class="rdoc"></div>
                 </div>
+                <p class="group-footnote" style="margin-top:12px; text-align:center">El PDF sale igual a esta vista. "Compartir" lo envía por WhatsApp, correo u otra app.</p>
             </section>
         </main>
     </div>
@@ -604,7 +576,7 @@
     <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
 
     <!-- App Logic -->
-    <script src="app.js?v=42"></script>
+    <script src="app.js?v=43"></script>
     <script>
         // Registrar Service Worker
         if ('serviceWorker' in navigator) {

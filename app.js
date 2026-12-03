@@ -64,7 +64,7 @@ let cloudReady = false;      // true cuando llegó el primer snapshot de Firesto
 let arrastre = null;         // estado del arrastre de rango en el calendario
 let ultimoArrastre = 0;      // para ignorar el click que sigue a un arrastre
 let toastTimer = null;
-const APP_VERSION = 'v64';
+const APP_VERSION = 'v65';
 let listaEstado = null;       // estado de la hoja "Pasar lista"
 const CAMPOS = ['trabajadores', 'obras', 'asistencia', 'adelantos', 'notas', 'feriados'];
 let syncBloqueada = false;   // true mientras este dispositivo tenga datos sin subir y no se haya resuelto
@@ -843,6 +843,12 @@ const app = {
     },
 
     // --- Reportes ---
+    // =====================================================================
+    //  v65 — Reportes rediseñados (pantalla + PDF con el mismo documento)
+    //  Nota: el documento usa colores HEX (no color-mix/var) porque
+    //  html2canvas no entiende funciones de color modernas.
+    // =====================================================================
+
     cambiarMesReporte: function(delta) {
         state.currentMesAsistencia = state.currentMesAsistencia.add(delta, 'month');
         this.renderReporte();
@@ -850,477 +856,474 @@ const app = {
         this.renderCalendario();
     },
 
-    renderReporte: function() {
-        const mesTexto = state.currentMesAsistencia.format('MMMM YYYY');
-        document.getElementById('mes-reporte-actual').innerText = mesTexto.charAt(0).toUpperCase() + mesTexto.slice(1);
-        document.getElementById('report-print-date').innerText = "Generado el: " + dayjs().format('DD/MM/YYYY HH:mm');
+    repEstado: function() {
+        if (!state.rep) {
+            let tipo = 'general';
+            try { tipo = localStorage.getItem('ui_rep_tipo') || 'general'; } catch (e) {}
+            state.rep = { tipo, trabajador: '', obra: '' };
+        }
+        return state.rep;
+    },
 
-        const tipoSelect = document.getElementById('tipo-reporte');
-        const obraSelect = document.getElementById('filtro-reporte-obra');
-        const trabajadorSelect = document.getElementById('filtro-reporte-trabajador');
-        
-        if (!tipoSelect) return;
+    elegirTipoReporte: function(tipo) {
+        const R = this.repEstado();
+        R.tipo = tipo;
+        try { localStorage.setItem('ui_rep_tipo', tipo); } catch (e) {}
+        this.renderReporte();
+        const main = document.querySelector('.main-content');
+        if (main) main.scrollTop = 0;
+    },
 
-        const tipo = tipoSelect.value;
-        const mesKey = state.currentMesAsistencia.format('YYYY-MM');
-        const asistenciaMes = state.asistencia[mesKey] || {};
+    verReporteTrabajador: function(id) {
+        document.querySelectorAll('.modal-overlay.active').forEach(m => m.classList.remove('active'));
+        const R = this.repEstado();
+        R.tipo = 'trabajador';
+        R.trabajador = id;
+        this.irA('view-reportes');
+    },
 
-        if (tipo === 'obra-historico') {
-            document.getElementById('report-period-text').innerText = "Período: Histórico Acumulado";
+    colorHex: function(obraId) {
+        const HEX = ['#007AFF', '#FF9500', '#34C759', '#AF52DE', '#FF2D55', '#5856D6', '#30B0C7', '#A2845E', '#FF3B30', '#E6B800'];
+        const idx = state.obras.findIndex(o => o.id === obraId);
+        return idx === -1 ? '#8E8E93' : HEX[idx % HEX.length];
+    },
+    rgba: function(hex, a) {
+        const n = parseInt(hex.slice(1), 16);
+        return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
+    },
+    nombreObra: function(id) { const o = state.obras.find(x => x.id === id); return o ? o.nombre : 'Faena eliminada'; },
+
+    // Datos de un mes, por trabajador
+    datosMes: function(mk) {
+        const asis = state.asistencia[mk] || {}, adel = state.adelantos[mk] || {}, notas = state.notas[mk] || {};
+        const ids = Array.from(new Set(Object.keys(asis).concat(Object.keys(adel), Object.keys(notas))));
+        const filas = ids.map(id => {
+            const t = state.trabajadores.find(x => x.id === id) || { id, nombre: 'Trabajador eliminado', especialidad: '', sueldo: 0, rut: '' };
+            const dias = asis[id] || {};
+            const porObra = {};
+            Object.values(dias).forEach(o => { porObra[o] = (porObra[o] || 0) + 1; });
+            const adelList = Object.keys(adel[id] || {}).sort().map(f => ({ f, monto: (adel[id][f] && adel[id][f].monto) || 0 })).filter(x => x.monto);
+            const notaList = Object.keys(notas[id] || {}).sort().map(f => ({ f, txt: notas[id][f] })).filter(x => x.txt);
+            const n = Object.keys(dias).length;
+            const ganado = n * (t.sueldo || 0);
+            const adelantos = adelList.reduce((a, x) => a + x.monto, 0);
+            return { t, dias, n, porObra, adelList, notaList, ganado, adelantos, pagar: ganado - adelantos };
+        }).filter(r => r.n || r.adelantos || r.notaList.length)
+          .sort((a, b) => (a.t.nombre || '').localeCompare(b.t.nombre || '', 'es'));
+        return filas;
+    },
+
+    // ---------- Piezas gráficas del documento ----------
+    rdCabecera: function(titulo, subtitulo) {
+        return `<header class="rd-head">
+            <img src="${document.querySelector('.company-logo') ? document.querySelector('.company-logo').getAttribute('src') : 'logo-empresa.png'}" alt="" class="rd-logo">
+            <div class="rd-head-txt">
+                <div class="rd-kicker">MYP Construcciones · Asistencia de obras</div>
+                <h2>${esc(titulo)}</h2>
+                <div class="rd-sub">${subtitulo}</div>
+            </div>
+        </header>`;
+    },
+    rdKpis: function(items) {
+        return `<div class="rd-kpis rd-kpis-${items.length}">${items.map(k => `
+            <div class="rd-kpi ${k.tono || ''}">
+                <span class="rd-kpi-l">${k.label}</span>
+                <span class="rd-kpi-v">${k.valor}</span>
+                ${k.nota ? `<span class="rd-kpi-n">${k.nota}</span>` : ''}
+            </div>`).join('')}</div>`;
+    },
+    rdTitulo: function(txt, extra) { return `<h3 class="rd-h3"><span>${txt}</span>${extra ? `<em>${extra}</em>` : ''}</h3>`; },
+    rdVacio: function(txt) { return `<div class="rd-vacio">${txt}</div>`; },
+
+    // Barras verticales por día del mes, apiladas por faena
+    rdBarrasDias: function(mk, filtroObra, soloTrabajador) {
+        const base = dayjs(mk + '-01'), n = base.daysInMonth();
+        const asis = state.asistencia[mk] || {};
+        const dias = [];
+        let max = 1;
+        for (let d = 1; d <= n; d++) {
+            const f = base.date(d).format('YYYY-MM-DD');
+            const seg = {};
+            Object.keys(asis).forEach(tId => {
+                if (soloTrabajador && tId !== soloTrabajador) return;
+                const o = (asis[tId] || {})[f];
+                if (!o || (filtroObra && o !== filtroObra)) return;
+                seg[o] = (seg[o] || 0) + 1;
+            });
+            const tot = Object.values(seg).reduce((a, b) => a + b, 0);
+            max = Math.max(max, tot);
+            dias.push({ d, f, seg, tot, dom: base.date(d).day() === 0, fer: !!feriadoDe(f) });
+        }
+        return `<div class="rd-barras">${dias.map(x => `
+            <div class="rd-bcol ${x.dom || x.fer ? 'rd-libre' : ''}">
+                <span class="rd-bnum">${x.tot || ''}</span>
+                <div class="rd-btrack">${Object.keys(x.seg).map(o => `<i style="height:${(100 * x.seg[o] / max).toFixed(1)}%;background:${this.colorHex(o)}"></i>`).join('')}</div>
+                <span class="rd-bd ${x.d === 1 || x.d % 5 === 0 ? '' : 'rd-bd-x'}">${x.d}</span>
+            </div>`).join('')}</div>`;
+    },
+
+    // Barras horizontales con etiqueta
+    rdBarrasH: function(items, fmt) {
+        const max = Math.max(1, ...items.map(i => i.valor));
+        const total = items.reduce((a, i) => a + i.valor, 0) || 1;
+        return `<div class="rd-hbars">${items.map(i => `
+            <div class="rd-hrow">
+                <div class="rd-hlab"><i style="background:${i.color}"></i><span>${esc(i.label)}</span></div>
+                <div class="rd-htrack"><span style="width:${(100 * i.valor / max).toFixed(1)}%;background:${i.color}"></span></div>
+                <div class="rd-hval">${fmt(i.valor)}<small>${Math.round(100 * i.valor / total)}%</small></div>
+            </div>`).join('')}</div>`;
+    },
+
+    // Barra única segmentada (proporción por faena)
+    rdStack: function(items) {
+        const total = items.reduce((a, i) => a + i.valor, 0) || 1;
+        return `<div class="rd-stack">${items.map(i => `<span style="width:${(100 * i.valor / total).toFixed(2)}%;background:${i.color}"></span>`).join('')}</div>`;
+    },
+
+    // Calendario mensual de un trabajador
+    rdCalendario: function(mk, fila) {
+        const base = dayjs(mk + '-01'), n = base.daysInMonth();
+        const offset = (base.day() + 6) % 7;
+        const adel = {};
+        fila.adelList.forEach(a => { adel[a.f] = a.monto; });
+        const notas = {};
+        fila.notaList.forEach(a => { notas[a.f] = 1; });
+        let cells = '';
+        for (let i = 0; i < offset; i++) cells += '<div class="rd-cd rd-cd-vacio"></div>';
+        for (let d = 1; d <= n; d++) {
+            const f = base.date(d).format('YYYY-MM-DD');
+            const o = fila.dias[f];
+            const libre = base.date(d).day() === 0 || !!feriadoDe(f);
+            cells += `<div class="rd-cd ${o ? 'rd-cd-on' : ''} ${libre ? 'rd-cd-libre' : ''}" ${o ? `style="background:${this.colorHex(o)}"` : ''}>
+                <b>${d}</b>${adel[f] ? `<span class="rd-cd-ad">−${this.plataCorta(adel[f])}</span>` : ''}${notas[f] ? '<span class="rd-cd-nota"></span>' : ''}
+            </div>`;
+        }
+        return `<div class="rd-cal">
+            <div class="rd-cal-h">${['L', 'M', 'M', 'J', 'V', 'S', 'D'].map((x, i) => `<span class="${i === 6 ? 'rd-rojo' : ''}">${x}</span>`).join('')}</div>
+            <div class="rd-cal-g">${cells}</div>
+        </div>`;
+    },
+
+    rdLeyenda: function(obraIds) {
+        return `<div class="rd-ley">${obraIds.map(o => `<span><i style="background:${this.colorHex(o)}"></i>${esc(this.nombreObra(o))}</span>`).join('')}</div>`;
+    },
+
+    rdFirmas: function(etiquetas) {
+        return `<div class="rd-firmas">${etiquetas.map(e => `<div class="rd-firma"><div class="rd-firma-l"></div><span>${e}</span></div>`).join('')}</div>`;
+    },
+    rdPie: function() {
+        return `<footer class="rd-pie">Generado el ${dayjs().format('DD/MM/YYYY HH:mm')} · Asistencia de Obras ${APP_VERSION}</footer>`;
+    },
+
+    // ---------- Selector superior (trabajador / faena) ----------
+    renderSelectorReporte: function(mk, filas) {
+        const R = this.repEstado();
+        const cont = document.getElementById('rep-selector');
+        if (!cont) return;
+        if (R.tipo === 'trabajador') {
+            const conDatos = new Set(filas.map(f => f.t.id));
+            let lista = state.trabajadores.filter(t => this.estaActivo(t) || conDatos.has(t.id))
+                .sort((a, b) => (conDatos.has(b.id) - conDatos.has(a.id)) || (a.nombre || '').localeCompare(b.nombre || '', 'es'));
+            cont.innerHTML = `<div class="strip rep-strip">
+                <button type="button" class="strip-item ${R.trabajador === '__todos' ? 'activo' : ''}" data-id="__todos">
+                    <span class="avatar" style="--av: var(--gray)"><i class="ph-bold ph-users-three"></i></span><span>Todos</span></button>
+                ${lista.map(t => `<button type="button" class="strip-item ${t.id === R.trabajador ? 'activo' : ''} ${conDatos.has(t.id) ? '' : 'sin-datos'}" data-id="${esc(t.id)}">
+                    ${this.avatarHTML(t)}<span>${esc(this.primerNombre(t.nombre))}</span></button>`).join('')}
+            </div>`;
+            cont.querySelectorAll('.strip-item').forEach(b => b.onclick = () => { R.trabajador = b.dataset.id; this.renderReporte(); });
+        } else if (R.tipo === 'obra' || R.tipo === 'obra-historico') {
+            const lista = state.obras.slice().sort((a, b) => (a.estado === 'Activa' ? 0 : 1) - (b.estado === 'Activa' ? 0 : 1));
+            cont.innerHTML = `<div class="chips-scroll rep-chips">${lista.map(o => `<button type="button" class="chip-faena ${o.id === R.obra ? 'activo' : ''}" data-id="${esc(o.id)}" style="--obra-color:${this.colorObra(o.id)}"><i class="wf-dot"></i><span>${esc(o.nombre)}</span></button>`).join('')}</div>`;
+            cont.querySelectorAll('.chip-faena').forEach(b => b.onclick = () => { R.obra = b.dataset.id; this.renderReporte(); });
         } else {
-            document.getElementById('report-period-text').innerText = "Período: " + mesTexto.charAt(0).toUpperCase() + mesTexto.slice(1);
+            cont.innerHTML = '';
         }
+    },
 
-        // Actualizar opciones de filtros secundarios
-        const filtroMesesContainer = document.getElementById('filtro-reporte-meses');
-        
-        if (tipo === 'general') {
-            obraSelect.style.display = 'none';
-            trabajadorSelect.style.display = 'none';
-            if(filtroMesesContainer) filtroMesesContainer.style.display = 'none';
-        } else if (tipo === 'obra' || tipo === 'obra-historico') {
-            obraSelect.style.display = 'inline-block';
-            trabajadorSelect.style.display = 'none';
-            
-            // Llenar obras si está vacío
-            if (obraSelect.options.length <= 1) {
-                state.obras.forEach(o => {
-                    const opt = document.createElement('option');
-                    opt.value = o.id;
-                    opt.innerText = o.nombre + (o.estado === 'Activa' ? '' : ' (Inactiva)');
-                    obraSelect.appendChild(opt);
-                });
-            }
-            
-            // Si es histórico, mostrar y poblar checkboxes
-            if (tipo === 'obra-historico' && filtroMesesContainer) {
-                filtroMesesContainer.style.display = 'flex';
-                
-                // Recopilar todos los meses registrados
-                const mesesSet = new Set(Object.keys(state.asistencia || {}));
-                mesesSet.add(mesKey);
-                const mesesDisponibles = Array.from(mesesSet).filter(Boolean).sort().reverse();
-                
-                // Si no hay checkboxes o cambió la cantidad, generarlos
-                const existingChecks = filtroMesesContainer.querySelectorAll('.chk-mes-historico');
-                if (existingChecks.length === 0) {
-                    let chkHtml = '<span style="color: #94a3b8; font-size: 0.9rem; font-weight: 500; margin-right: 8px;">Meses a incluir:</span>';
-                    mesesDisponibles.forEach(mk => {
-                        const [yy, mm] = mk.split('-');
-                        const nom = (meses[parseInt(mm)-1] || mm) + ' ' + yy;
-                        chkHtml += `
-                            <label style="display: inline-flex; align-items: center; gap: 6px; background: rgba(255,255,255,0.06); padding: 5px 12px; border-radius: 20px; font-size: 0.85rem; cursor: pointer; user-select: none; border: 1px solid rgba(255,255,255,0.1); color: #fff;">
-                                <input type="checkbox" class="chk-mes-historico" value="${mk}" checked onchange="app.renderReporte()" style="cursor: pointer; accent-color: var(--primary);">
-                                <span>${nom}</span>
-                            </label>
-                        `;
-                    });
-                    filtroMesesContainer.innerHTML = chkHtml;
-                }
-            } else if (filtroMesesContainer) {
-                filtroMesesContainer.style.display = 'none';
-            }
-        } else if (tipo === 'trabajador') {
-            obraSelect.style.display = 'none';
-            trabajadorSelect.style.display = 'inline-block';
-            if(filtroMesesContainer) filtroMesesContainer.style.display = 'none';
-            
-            if (trabajadorSelect.options.length <= 1) {
-                state.trabajadores.forEach(t => {
-                    const opt = document.createElement('option');
-                    opt.value = t.id;
-                    opt.innerText = t.nombre;
-                    trabajadorSelect.appendChild(opt);
-                });
-            }
+    // ---------- Render principal ----------
+    renderReporte: function() {
+        const R = this.repEstado();
+        const doc = document.getElementById('reporte-pdf-container');
+        if (!doc) return;
+        const mk = state.currentMesAsistencia.format('YYYY-MM');
+        const mesTxt = state.currentMesAsistencia.format('MMMM YYYY');
+        const mesCap = mesTxt.charAt(0).toUpperCase() + mesTxt.slice(1);
+        const filas = this.datosMes(mk);
+
+        const lbl = document.getElementById('mes-reporte-actual');
+        if (lbl) lbl.innerText = mesCap;
+        document.querySelectorAll('#seg-reporte button').forEach(b => b.classList.toggle('activo', b.dataset.tipo === R.tipo));
+        const mesBar = document.getElementById('rep-mes-bar');
+        if (mesBar) mesBar.style.display = R.tipo === 'obra-historico' ? 'none' : '';
+
+        // Valores por defecto de los selectores
+        if (R.tipo === 'trabajador' && (!R.trabajador || (R.trabajador !== '__todos' && !state.trabajadores.some(t => t.id === R.trabajador)))) {
+            R.trabajador = filas.length ? filas[0].t.id : ((this.trabajadoresActivos()[0] || {}).id || '');
         }
+        if ((R.tipo === 'obra' || R.tipo === 'obra-historico') && !state.obras.some(o => o.id === R.obra)) {
+            const conDias = state.obras.map(o => ({ o, s: this.statsObra(o.id, mk) })).sort((a, b) => b.s.costo - a.s.costo);
+            R.obra = conDias.length ? conDias[0].o.id : '';
+        }
+        this.renderSelectorReporte(mk, filas);
 
         let html = '';
+        if (R.tipo === 'general') html = this.repGeneral(mk, mesCap, filas);
+        else if (R.tipo === 'trabajador') html = this.repTrabajador(mk, mesCap, filas);
+        else if (R.tipo === 'obra') html = this.repObra(mk, mesCap, filas);
+        else html = this.repHistorico();
+        doc.innerHTML = html;
+    },
 
-        if (tipo === 'general') {
-            let totalPagar = 0;
-            let obrasActivasSet = new Set();
-            let trabajadoresActivos = 0;
-            let reportHTML = '';
-            let costoPorObra = {};
+    repGeneral: function(mk, mesCap, filas) {
+        const tot = filas.reduce((a, f) => ({ n: a.n + f.n, g: a.g + f.ganado, ad: a.ad + f.adelantos }), { n: 0, g: 0, ad: 0 });
+        const porObra = {};
+        filas.forEach(f => Object.keys(f.porObra).forEach(o => {
+            porObra[o] = porObra[o] || { dias: 0, costo: 0 };
+            porObra[o].dias += f.porObra[o];
+            porObra[o].costo += f.porObra[o] * (f.t.sueldo || 0);
+        }));
+        const obrasOrden = Object.keys(porObra).sort((a, b) => porObra[b].costo - porObra[a].costo);
+        const notas = [];
+        filas.forEach(f => f.notaList.forEach(n => notas.push({ f: n.f, quien: f.t.nombre, txt: n.txt })));
+        notas.sort((a, b) => a.f.localeCompare(b.f));
 
-            state.obras.filter(o => o.estado === 'Activa').forEach(o => {
-                costoPorObra[o.id] = { nombre: o.nombre, total: 0, dias: 0 };
-            });
+        let h = `<div class="rd-page">` + this.rdCabecera('Resumen del mes', mesCap);
+        h += this.rdKpis([
+            { label: 'Total a pagar', valor: this.plata(tot.g - tot.ad), tono: 'verde', nota: 'ganado menos adelantos' },
+            { label: 'Ganado', valor: this.plata(tot.g) },
+            { label: 'Adelantos', valor: this.plata(tot.ad), tono: 'rojo' },
+            { label: 'Jornadas', valor: tot.n, nota: `${filas.filter(f => f.n).length} trabajadores` }
+        ]);
+        if (!filas.length) return h + this.rdVacio('No hay asistencia registrada en este mes.') + this.rdPie() + '</div>';
 
-            state.trabajadores.forEach(trabajador => {
-                const diasTrabajados = Object.keys(asistenciaMes[trabajador.id] || {}).length;
-                if (diasTrabajados > 0) {
-                    trabajadoresActivos++;
-                    
-                    let adelanto = 0;
-                    if(state.adelantos[mesKey] && state.adelantos[mesKey][trabajador.id]) {
-                        const diasAdelanto = state.adelantos[mesKey][trabajador.id];
-                        for (const f in diasAdelanto) {
-                            adelanto += (diasAdelanto[f].monto || 0);
-                        }
-                    }
-                    
-                    const montoPagar = (diasTrabajados * trabajador.sueldo) - adelanto;
-                    totalPagar += montoPagar;
-                    
-                    const obrasDelTrabajador = new Set();
-                    for (const fecha in asistenciaMes[trabajador.id]) {
-                        const obraId = asistenciaMes[trabajador.id][fecha];
-                        const obra = state.obras.find(o => o.id === obraId);
-                        if (obra) {
-                            obrasDelTrabajador.add(obra.nombre);
-                            obrasActivasSet.add(obra.id);
-                            if (costoPorObra[obraId]) {
-                                costoPorObra[obraId].total += trabajador.sueldo;
-                                costoPorObra[obraId].dias += 1;
-                            }
-                        }
-                    }
+        h += this.rdTitulo('Jornadas por día', 'días-hombre') + this.rdBarrasDias(mk) + this.rdLeyenda(obrasOrden);
+        h += this.rdTitulo('Mano de obra por faena', this.plata(tot.g));
+        h += this.rdStack(obrasOrden.map(o => ({ valor: porObra[o].costo, color: this.colorHex(o) })));
+        h += this.rdBarrasH(obrasOrden.map(o => ({ label: `${this.nombreObra(o)} · ${porObra[o].dias} d`, valor: porObra[o].costo, color: this.colorHex(o) })), v => this.plata(v));
 
-                    reportHTML += `
-                        <tr>
-                            <td>${trabajador.nombre}</td>
-                            <td style="text-align: center;">${diasTrabajados}</td>
-                            <td>${Array.from(obrasDelTrabajador).join(', ')}</td>
-                            <td style="text-align: right; color: var(--danger);">-$${adelanto.toLocaleString('es-CL')}</td>
-                            <td style="text-align: right;">$${montoPagar.toLocaleString('es-CL')}</td>
-                        </tr>
-                    `;
-                }
-            });
-
-            if (trabajadoresActivos === 0) {
-                reportHTML = `<tr><td colspan="5" class="empty-state-cell" style="text-align: center;">No hay asistencias registradas en este mes.</td></tr>`;
-            }
-
-            let obrasHTML = '';
-            Object.values(costoPorObra).forEach(obraData => {
-                obrasHTML += `
-                    <tr>
-                        <td>${obraData.nombre}</td>
-                        <td style="text-align: center;">${obraData.dias}</td>
-                        <td style="text-align: right;">$${obraData.total.toLocaleString('es-CL')}</td>
-                    </tr>
-                `;
-            });
-
-            let notasHTML = '';
-            if (state.notas[mesKey]) {
-                Object.keys(state.notas[mesKey]).forEach(tId => {
-                    const trabajador = state.trabajadores.find(t => t.id === tId);
-                    const nombreT = trabajador ? trabajador.nombre : 'Desconocido';
-                    
-                    const diasNotas = state.notas[mesKey][tId];
-                    Object.keys(diasNotas).forEach(fecha => {
-                        const nota = diasNotas[fecha];
-                        if (nota) {
-                            notasHTML += `
-                                <tr>
-                                    <td>${dayjs(fecha).format('DD/MM/YYYY')}</td>
-                                    <td>${nombreT}</td>
-                                    <td>${nota}</td>
-                                </tr>
-                            `;
-                        }
-                    });
-                });
-            }
-
-            html = `
-                <div class="report-metrics">
-                    <div class="report-metric">
-                        <span class="metric-label">Trabajadores Activos</span>
-                        <span class="metric-val">${trabajadoresActivos}</span>
-                    </div>
-                    <div class="report-metric">
-                        <span class="metric-label">Obras Activas</span>
-                        <span class="metric-val">${obrasActivasSet.size}</span>
-                    </div>
-                    <div class="report-metric highlight">
-                        <span class="metric-label">Total a Pagar</span>
-                        <span class="metric-val">$${totalPagar.toLocaleString('es-CL')}</span>
-                    </div>
-                </div>
-                
-                <table class="report-table">
-                    <thead>
-                        <tr>
-                            <th>Trabajador</th>
-                            <th style="text-align: center;">Jornadas Trabajadas</th>
-                            <th>Obras Involucradas</th>
-                            <th style="text-align: right;">Adelantos</th>
-                            <th style="text-align: right;">Total a Pagar</th>
-                        </tr>
-                    </thead>
-                    <tbody>${reportHTML}</tbody>
-                </table>
-                
-                <div style="margin-top: 20px;">
-                    <h3 style="color: #1a237e; font-size: 1rem; border-bottom: 1px solid #ddd; padding-bottom: 5px; margin-bottom: 10px;">Desglose de Mano de Obra por Partida</h3>
-                    <table class="report-table" style="width: 100%;">
-                        <thead>
-                            <tr>
-                                <th>Obra</th>
-                                <th style="width: 120px; text-align: center;">Jornadas</th>
-                                <th style="width: 120px; text-align: right;">Costo</th>
-                            </tr>
-                        </thead>
-                        <tbody>${obrasHTML}</tbody>
-                    </table>
-                </div>
-                
-                ${notasHTML ? `
-                <div style="margin-top: 20px;">
-                    <h3 style="color: #1a237e; font-size: 1rem; border-bottom: 1px solid #ddd; padding-bottom: 5px; margin-bottom: 10px;">Observaciones del Mes</h3>
-                    <table class="report-table" style="width: 100%;">
-                        <thead>
-                            <tr>
-                                <th style="width: 100px;">Fecha</th>
-                                <th style="width: 150px;">Trabajador</th>
-                                <th>Observación / Nota</th>
-                            </tr>
-                        </thead>
-                        <tbody>${notasHTML}</tbody>
-                    </table>
-                </div>` : ''}
-            `;
-            
-        } else if (tipo === 'obra') {
-            const oId = obraSelect.value;
-            if (!oId) {
-                html = `<p style="text-align:center; padding: 20px;">Por favor, seleccione una obra.</p>`;
-            } else {
-                const obra = state.obras.find(o => o.id === oId);
-                let rows = '';
-                let totalJornadas = 0;
-                let costoTotal = 0;
-                
-                state.trabajadores.forEach(t => {
-                    const diasTrab = asistenciaMes[t.id] || {};
-                    let jornadasTrabajador = 0;
-                    let fechasTrabajador = [];
-                    
-                    for (const fecha in diasTrab) {
-                        if (diasTrab[fecha] === oId) {
-                            jornadasTrabajador++;
-                            fechasTrabajador.push(dayjs(fecha).format('DD/MM/YYYY'));
-                            totalJornadas++;
-                            costoTotal += t.sueldo;
-                        }
-                    }
-                    
-                    if (jornadasTrabajador > 0) {
-                        fechasTrabajador.sort();
-                        rows += `
-                            <tr>
-                                <td>${t.nombre}</td>
-                                <td style="text-align:center;">${jornadasTrabajador}</td>
-                                <td style="font-size:0.85rem; color: #555;">${fechasTrabajador.join(', ')}</td>
-                                <td style="text-align:right;">$${(jornadasTrabajador * t.sueldo).toLocaleString('es-CL')}</td>
-                            </tr>
-                        `;
-                    }
-                });
-                
-                if (!rows) rows = `<tr><td colspan="4" style="text-align:center;">Nadie trabajó en esta obra durante el mes.</td></tr>`;
-                
-                html = `
-                    <div class="report-metrics">
-                        <div class="report-metric">
-                            <span class="metric-label">Obra</span>
-                            <span class="metric-val" style="font-size: 1.1rem;">${obra ? obra.nombre : ''}</span>
-                        </div>
-                        <div class="report-metric">
-                            <span class="metric-label">Total Jornadas</span>
-                            <span class="metric-val">${totalJornadas}</span>
-                        </div>
-                        <div class="report-metric highlight">
-                            <span class="metric-label">Costo Mano de Obra</span>
-                            <span class="metric-val">$${costoTotal.toLocaleString('es-CL')}</span>
-                        </div>
-                    </div>
-                    
-                    <table class="report-table">
-                        <thead>
-                            <tr>
-                                <th>Trabajador</th>
-                                <th style="text-align: center; width: 100px;">Jornadas</th>
-                                <th>Fechas Trabajadas</th>
-                                <th style="text-align: right; width: 120px;">Costo</th>
-                            </tr>
-                        </thead>
-                        <tbody>${rows}</tbody>
-                    </table>
-                `;
-            }
-        } else if (tipo === 'trabajador') {
-            const tId = trabajadorSelect.value;
-            if (!tId) {
-                html = `<p style="text-align:center; padding: 20px;">Por favor, seleccione un trabajador.</p>`;
-            } else {
-                const trabajador = state.trabajadores.find(t => t.id === tId);
-                const diasTrab = asistenciaMes[tId] || {};
-                let rows = '';
-                let totalJornadas = 0;
-                
-                const fechas = Object.keys(diasTrab).sort();
-                fechas.forEach(fecha => {
-                    const obraId = diasTrab[fecha];
-                    const obra = state.obras.find(o => o.id === obraId);
-                    totalJornadas++;
-                    rows += `
-                        <tr>
-                            <td style="width:120px;">${dayjs(fecha).format('DD/MM/YYYY')}</td>
-                            <td>${dayjs(fecha).format('dddd').charAt(0).toUpperCase() + dayjs(fecha).format('dddd').slice(1)}</td>
-                            <td>${obra ? obra.nombre : 'Desconocida'}</td>
-                        </tr>
-                    `;
-                });
-                
-                if (!rows) rows = `<tr><td colspan="3" style="text-align:center;">El trabajador no registra asistencia este mes.</td></tr>`;
-                
-                html = `
-                    <div class="report-metrics">
-                        <div class="report-metric">
-                            <span class="metric-label">Trabajador</span>
-                            <span class="metric-val" style="font-size: 1.1rem;">${trabajador ? trabajador.nombre : ''}</span>
-                        </div>
-                        <div class="report-metric">
-                            <span class="metric-label">Jornadas Totales</span>
-                            <span class="metric-val">${totalJornadas}</span>
-                        </div>
-                        <div class="report-metric highlight">
-                            <span class="metric-label">Base Mensual</span>
-                            <span class="metric-val">$${trabajador ? (totalJornadas * trabajador.sueldo).toLocaleString('es-CL') : 0}</span>
-                        </div>
-                    </div>
-                    
-                    <table class="report-table">
-                        <thead>
-                            <tr>
-                                <th>Fecha</th>
-                                <th>Día</th>
-                                <th>Obra Asignada</th>
-                            </tr>
-                        </thead>
-                        <tbody>${rows}</tbody>
-                    </table>
-                `;
-            }
-        } else if (tipo === 'obra-historico') {
-            const oId = obraSelect.value;
-            if (!oId) {
-                html = `<p style="text-align:center; padding: 20px;">Por favor, seleccione una obra.</p>`;
-            } else {
-                const obra = state.obras.find(o => o.id === oId);
-                let rows = '';
-                let totalJornadas = 0;
-                let costoTotal = 0;
-                
-                // Extraer los meses seleccionados en los checkboxes
-                let chkMeses = Array.from(document.querySelectorAll('.chk-mes-historico:checked')).map(chk => chk.value);
-                if (chkMeses.length === 0) {
-                    const mesesSet = new Set(Object.keys(state.asistencia || {}));
-                    mesesSet.add(mesKey);
-                    chkMeses = Array.from(mesesSet).filter(Boolean);
-                }
-                
-                state.trabajadores.forEach(t => {
-                    let jornadasTrabajador = 0;
-                    let desgloseMeses = {}; // Para mostrar resumen por mes
-                    
-                    chkMeses.forEach(mk => {
-                        const diasTrab = (state.asistencia[mk] || {})[t.id] || {};
-                        let subJornadas = 0;
-                        let fechasMes = [];
-                        for (const fecha in diasTrab) {
-                            if (diasTrab[fecha] === oId) {
-                                subJornadas++;
-                                fechasMes.push(dayjs(fecha).format('DD/MM/YYYY'));
-                            }
-                        }
-                        if (subJornadas > 0) {
-                            jornadasTrabajador += subJornadas;
-                            fechasMes.sort();
-                            const [yy, mm] = mk.split('-');
-                            const nom = (meses[parseInt(mm)-1] || mm) + ' ' + yy;
-                            desgloseMeses[nom] = {
-                                jornadas: subJornadas,
-                                fechas: fechasMes
-                            };
-                        }
-                    });
-
-                    if (jornadasTrabajador > 0) {
-                        totalJornadas += jornadasTrabajador;
-                        costoTotal += (jornadasTrabajador * t.sueldo);
-                        
-                        let txtMeses = Object.keys(desgloseMeses).map(k => {
-                            const item = desgloseMeses[k];
-                            return `<div style="margin-bottom: 6px;"><strong>${k} (${item.jornadas} jorn.):</strong> <span style="color: #4b5563;">${item.fechas.join(', ')}</span></div>`;
-                        }).join('');
-                        
-                        rows += `
-                            <tr>
-                                <td style="vertical-align: top;"><strong>${t.nombre}</strong></td>
-                                <td style="text-align:center; font-weight: 600; vertical-align: top;">${jornadasTrabajador}</td>
-                                <td style="font-size:0.85rem; vertical-align: top;">${txtMeses}</td>
-                                <td style="text-align:right; font-weight: 600; vertical-align: top;">$${(jornadasTrabajador * t.sueldo).toLocaleString('es-CL')}</td>
-                            </tr>
-                        `;
-                    }
-                });
-                
-                if (!rows) rows = `<tr><td colspan="4" style="text-align:center; padding: 20px;">Nadie ha trabajado en esta obra en los meses seleccionados.</td></tr>`;
-                
-                html = `
-                    <div class="report-metrics">
-                        <div class="report-metric">
-                            <span class="metric-label">Obra (Histórico)</span>
-                            <span class="metric-val" style="font-size: 1.1rem;">${obra ? obra.nombre : ''}</span>
-                        </div>
-                        <div class="report-metric">
-                            <span class="metric-label">Jornadas Acumuladas</span>
-                            <span class="metric-val">${totalJornadas}</span>
-                        </div>
-                        <div class="report-metric highlight">
-                            <span class="metric-label">Costo Histórico Total</span>
-                            <span class="metric-val">$${costoTotal.toLocaleString('es-CL')}</span>
-                        </div>
-                    </div>
-                    
-                    <table class="report-table">
-                        <thead>
-                            <tr>
-                                <th>Trabajador</th>
-                                <th style="text-align: center; width: 120px;">Jornadas Totales</th>
-                                <th>Desglose por Mes</th>
-                                <th style="text-align: right; width: 130px;">Costo Acumulado</th>
-                            </tr>
-                        </thead>
-                        <tbody>${rows}</tbody>
-                    </table>
-                `;
-            }
+        h += this.rdTitulo('Pago por trabajador');
+        h += `<table class="rd-tabla">
+            <thead><tr><th>Trabajador</th><th class="num">Días</th><th class="num">Valor día</th><th class="num">Ganado</th><th class="num">Adelantos</th><th class="num">A pagar</th></tr></thead>
+            <tbody>${filas.map(f => `<tr>
+                <td><span class="rd-persona"><span class="rd-av" style="background:${this.colorPersonaHex(f.t.id)}">${esc(this.iniciales(f.t.nombre))}</span><span><b>${esc(f.t.nombre)}</b><small>${esc(f.t.especialidad || '')}</small></span></span></td>
+                <td class="num">${f.n}</td><td class="num">${this.plata(f.t.sueldo)}</td><td class="num">${this.plata(f.ganado)}</td>
+                <td class="num rd-rojo">${f.adelantos ? '−' + this.plata(f.adelantos) : '—'}</td><td class="num"><b>${this.plata(f.pagar)}</b></td></tr>`).join('')}</tbody>
+            <tfoot><tr><td>Total</td><td class="num">${tot.n}</td><td></td><td class="num">${this.plata(tot.g)}</td><td class="num rd-rojo">${tot.ad ? '−' + this.plata(tot.ad) : '—'}</td><td class="num">${this.plata(tot.g - tot.ad)}</td></tr></tfoot>
+        </table>`;
+        if (notas.length) {
+            h += this.rdTitulo('Observaciones del mes');
+            h += `<ul class="rd-notas">${notas.map(n => `<li><span>${dayjs(n.f).format('DD/MM')}</span><b>${esc(n.quien)}</b> ${esc(n.txt)}</li>`).join('')}</ul>`;
         }
+        h += this.rdFirmas(['Supervisor', 'Administrador']) + this.rdPie() + '</div>';
+        return h;
+    },
 
-        document.getElementById('report-dynamic-content').innerHTML = html;
+    repTrabajador: function(mk, mesCap, filas) {
+        const R = this.repEstado();
+        if (R.trabajador === '__todos') {
+            if (!filas.length) return `<div class="rd-page">${this.rdCabecera('Liquidaciones', mesCap)}${this.rdVacio('Nadie tiene registros este mes.')}</div>`;
+            return filas.map((f, i) => this.repFichaTrabajador(mk, mesCap, f, i > 0)).join('');
+        }
+        const t = state.trabajadores.find(x => x.id === R.trabajador);
+        if (!t) return `<div class="rd-page">${this.rdCabecera('Liquidación', mesCap)}${this.rdVacio('Elige un trabajador arriba.')}</div>`;
+        const fila = filas.find(f => f.t.id === t.id) || { t, dias: {}, n: 0, porObra: {}, adelList: [], notaList: [], ganado: 0, adelantos: 0, pagar: 0 };
+        return this.repFichaTrabajador(mk, mesCap, fila, false);
+    },
+
+    colorPersonaHex: function(id) {
+        const pal = ['#007AFF', '#FF9500', '#34C759', '#AF52DE', '#FF2D55', '#5856D6', '#30B0C7', '#A2845E', '#FF3B30'];
+        let h = 0;
+        String(id || '').split('').forEach(c => { h = (h * 31 + c.charCodeAt(0)) >>> 0; });
+        return pal[h % pal.length];
+    },
+
+    repFichaTrabajador: function(mk, mesCap, f, salto) {
+        const t = f.t;
+        const obras = Object.keys(f.porObra).sort((a, b) => f.porObra[b] - f.porObra[a]);
+        let h = `<div class="rd-page ${salto ? 'rd-salto' : ''}">` + this.rdCabecera('Liquidación mensual', mesCap);
+        h += `<div class="rd-quien">
+            <span class="rd-av rd-av-lg" style="background:${this.colorPersonaHex(t.id)}">${esc(this.iniciales(t.nombre))}</span>
+            <div><b>${esc(t.nombre)}</b><span>${[t.rut, t.especialidad, this.plata(t.sueldo) + ' por día'].filter(Boolean).map(esc).join(' · ')}</span></div>
+        </div>`;
+        h += this.rdKpis([
+            { label: 'Días trabajados', valor: f.n },
+            { label: 'Ganado', valor: this.plata(f.ganado), nota: `${f.n} × ${this.plata(t.sueldo)}` },
+            { label: 'Adelantos', valor: this.plata(f.adelantos), tono: 'rojo', nota: `${f.adelList.length} ${f.adelList.length === 1 ? 'adelanto' : 'adelantos'}` },
+            { label: 'A pagar', valor: this.plata(f.pagar), tono: 'verde' }
+        ]);
+        h += `<div class="rd-dos">
+            <div>${this.rdTitulo('Calendario')}${this.rdCalendario(mk, f)}${obras.length ? this.rdLeyenda(obras) : ''}</div>
+            <div>
+                ${this.rdTitulo('Días por faena')}
+                ${obras.length ? this.rdBarrasH(obras.map(o => ({ label: this.nombreObra(o), valor: f.porObra[o], color: this.colorHex(o) })), v => v + ' d') : this.rdVacio('Sin días trabajados.')}
+                ${this.rdTitulo('Adelantos')}
+                ${f.adelList.length ? `<table class="rd-tabla rd-tabla-sm"><tbody>${f.adelList.map(a => `<tr><td>${dayjs(a.f).format('ddd DD/MM')}</td><td class="num rd-rojo">−${this.plata(a.monto)}</td></tr>`).join('')}</tbody>
+                    <tfoot><tr><td>Total</td><td class="num rd-rojo">−${this.plata(f.adelantos)}</td></tr></tfoot></table>` : this.rdVacio('Sin adelantos.')}
+            </div>
+        </div>`;
+        if (f.notaList.length) {
+            h += this.rdTitulo('Observaciones');
+            h += `<ul class="rd-notas">${f.notaList.map(n => `<li><span>${dayjs(n.f).format('DD/MM')}</span>${esc(n.txt)}</li>`).join('')}</ul>`;
+        }
+        h += `<div class="rd-total-final"><span>Total a pagar</span><b>${this.plata(f.pagar)}</b></div>`;
+        h += this.rdFirmas(['Recibí conforme · ' + esc(t.nombre), 'Empleador']) + this.rdPie() + '</div>';
+        return h;
+    },
+
+    repObra: function(mk, mesCap, filas) {
+        const R = this.repEstado();
+        const o = state.obras.find(x => x.id === R.obra);
+        if (!o) return `<div class="rd-page">${this.rdCabecera('Detalle de faena', mesCap)}${this.rdVacio('Crea o elige una faena arriba.')}</div>`;
+        const color = this.colorHex(o.id);
+        const gente = filas.filter(f => f.porObra[o.id]).map(f => ({ f, d: f.porObra[o.id], costo: f.porObra[o.id] * (f.t.sueldo || 0) }))
+            .sort((a, b) => b.costo - a.costo);
+        const dias = gente.reduce((a, g) => a + g.d, 0), costo = gente.reduce((a, g) => a + g.costo, 0);
+        const base = dayjs(mk + '-01'), n = base.daysInMonth();
+        const diasActivos = new Set();
+        gente.forEach(g => Object.keys(g.f.dias).forEach(fe => { if (g.f.dias[fe] === o.id) diasActivos.add(fe); }));
+
+        let h = `<div class="rd-page">` + this.rdCabecera(o.nombre, `${esc(o.direccion || '')}${o.direccion ? ' · ' : ''}${mesCap} · ${o.estado}`);
+        h += `<div class="rd-banda" style="background:${color}"></div>`;
+        h += this.rdKpis([
+            { label: 'Mano de obra', valor: this.plata(costo), tono: 'verde' },
+            { label: 'Jornadas', valor: dias, nota: 'días-hombre' },
+            { label: 'Personas', valor: gente.length },
+            { label: 'Días con faena', valor: diasActivos.size, nota: dias && diasActivos.size ? `${(dias / diasActivos.size).toLocaleString('es-CL', { maximumFractionDigits: 1 })} personas/día` : '' }
+        ]);
+        if (!gente.length) return h + this.rdVacio('Nadie trabajó en esta faena este mes.') + this.rdPie() + '</div>';
+        h += this.rdTitulo('Personas por día') + this.rdBarrasDias(mk, o.id);
+
+        // Tarja: trabajador × día
+        let cab = '';
+        for (let d = 1; d <= n; d++) cab += `<th class="${base.date(d).day() === 0 ? 'rd-rojo' : ''}">${d}</th>`;
+        h += this.rdTitulo('Tarja de asistencia', '● en esta faena · ○ en otra faena');
+        h += `<div class="rd-tarja-wrap"><table class="rd-tarja"><thead><tr><th class="rd-tarja-n"></th>${cab}<th>Σ</th></tr></thead><tbody>
+            ${gente.map(g => {
+                let c = '';
+                for (let d = 1; d <= n; d++) {
+                    const fe = base.date(d).format('YYYY-MM-DD');
+                    const v = g.f.dias[fe];
+                    c += `<td>${v === o.id ? `<i style="background:${color}"></i>` : (v ? '<i class="otra"></i>' : '')}</td>`;
+                }
+                return `<tr><td class="rd-tarja-n">${esc(g.f.t.nombre)}</td>${c}<td class="num"><b>${g.d}</b></td></tr>`;
+            }).join('')}
+        </tbody></table></div>`;
+
+        h += this.rdTitulo('Costo por trabajador');
+        h += `<table class="rd-tabla"><thead><tr><th>Trabajador</th><th class="num">Días</th><th class="num">Valor día</th><th class="num">Costo</th></tr></thead>
+            <tbody>${gente.map(g => `<tr><td><b>${esc(g.f.t.nombre)}</b> <small class="rd-gris">${esc(g.f.t.especialidad || '')}</small></td><td class="num">${g.d}</td><td class="num">${this.plata(g.f.t.sueldo)}</td><td class="num"><b>${this.plata(g.costo)}</b></td></tr>`).join('')}</tbody>
+            <tfoot><tr><td>Total</td><td class="num">${dias}</td><td></td><td class="num">${this.plata(costo)}</td></tr></tfoot></table>`;
+        h += this.rdFirmas(['Jefe de obra', 'Administrador']) + this.rdPie() + '</div>';
+        return h;
+    },
+
+    repHistorico: function() {
+        const R = this.repEstado();
+        const o = state.obras.find(x => x.id === R.obra);
+        if (!o) return `<div class="rd-page">${this.rdCabecera('Histórico de faena', 'Todos los meses')}${this.rdVacio('Crea o elige una faena arriba.')}</div>`;
+        const color = this.colorHex(o.id);
+        const meses = Object.keys(state.asistencia).sort();
+        const porMes = [], porT = {};
+        meses.forEach(mk => {
+            let dias = 0, costo = 0;
+            const gente = new Set();
+            Object.keys(state.asistencia[mk] || {}).forEach(tId => {
+                const t = state.trabajadores.find(x => x.id === tId) || { nombre: 'Trabajador eliminado', sueldo: 0 };
+                Object.values(state.asistencia[mk][tId] || {}).forEach(v => {
+                    if (v !== o.id) return;
+                    dias++; costo += t.sueldo || 0; gente.add(tId);
+                    porT[tId] = porT[tId] || { t, d: 0, costo: 0 };
+                    porT[tId].d++; porT[tId].costo += t.sueldo || 0;
+                });
+            });
+            if (dias) porMes.push({ mk, dias, costo, personas: gente.size });
+        });
+        const totD = porMes.reduce((a, m) => a + m.dias, 0), totC = porMes.reduce((a, m) => a + m.costo, 0);
+        const rango = porMes.length ? `${dayjs(porMes[0].mk + '-01').format('MMM YYYY')} – ${dayjs(porMes[porMes.length - 1].mk + '-01').format('MMM YYYY')}` : 'Sin registros';
+
+        let h = `<div class="rd-page">` + this.rdCabecera(o.nombre, `Histórico · ${rango}`);
+        h += `<div class="rd-banda" style="background:${color}"></div>`;
+        h += this.rdKpis([
+            { label: 'Costo total', valor: this.plata(totC), tono: 'verde' },
+            { label: 'Jornadas', valor: totD },
+            { label: 'Meses', valor: porMes.length },
+            { label: 'Personas', valor: Object.keys(porT).length }
+        ]);
+        if (!porMes.length) return h + this.rdVacio('Esta faena aún no tiene días registrados.') + this.rdPie() + '</div>';
+        const maxC = Math.max(1, ...porMes.map(m => m.costo));
+        h += this.rdTitulo('Costo de mano de obra por mes');
+        h += `<div class="rd-barras rd-barras-mes">${porMes.map(m => `
+            <div class="rd-bcol"><span class="rd-bnum">${this.plataCorta(m.costo)}</span>
+                <div class="rd-btrack"><i style="height:${(100 * m.costo / maxC).toFixed(1)}%;background:${color}"></i></div>
+                <span class="rd-bd">${dayjs(m.mk + '-01').format('MMM YY')}</span></div>`).join('')}</div>`;
+        h += this.rdTitulo('Detalle por mes');
+        h += `<table class="rd-tabla"><thead><tr><th>Mes</th><th class="num">Jornadas</th><th class="num">Personas</th><th class="num">Costo</th></tr></thead>
+            <tbody>${porMes.map(m => `<tr><td class="rd-cap">${dayjs(m.mk + '-01').format('MMMM YYYY')}</td><td class="num">${m.dias}</td><td class="num">${m.personas}</td><td class="num"><b>${this.plata(m.costo)}</b></td></tr>`).join('')}</tbody>
+            <tfoot><tr><td>Total</td><td class="num">${totD}</td><td></td><td class="num">${this.plata(totC)}</td></tr></tfoot></table>`;
+        const lista = Object.values(porT).sort((a, b) => b.costo - a.costo);
+        h += this.rdTitulo('Quiénes trabajaron');
+        h += this.rdBarrasH(lista.map(x => ({ label: `${x.t.nombre} · ${x.d} d`, valor: x.costo, color })), v => this.plata(v));
+        h += this.rdPie() + '</div>';
+        return h;
+    },
+
+    // ---------- Exportar / compartir ----------
+    nombreArchivoReporte: function() {
+        const R = this.repEstado();
+        const mes = state.currentMesAsistencia.format('MM_YYYY');
+        const limpio = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '');
+        if (R.tipo === 'trabajador') {
+            if (R.trabajador === '__todos') return `Liquidaciones_${mes}.pdf`;
+            const t = state.trabajadores.find(x => x.id === R.trabajador);
+            return `Liquidacion_${limpio(t && t.nombre)}_${mes}.pdf`;
+        }
+        if (R.tipo === 'obra') return `Faena_${limpio(this.nombreObra(R.obra))}_${mes}.pdf`;
+        if (R.tipo === 'obra-historico') return `Historico_${limpio(this.nombreObra(R.obra))}.pdf`;
+        return `Resumen_${mes}.pdf`;
+    },
+
+    // Genera el PDF a partir del HTML del documento: html2pdf lo maqueta en su propio
+    // contenedor del ancho de la hoja A4 (usar el elemento visible lo dejaba corrido).
+    pdfWorker: function() {
+        const el = document.getElementById('reporte-pdf-container');
+        const html = `<div class="rdoc modo-pdf">${el.innerHTML}</div>`;
+        const opt = {
+            margin: [8, 8, 10, 8],
+            filename: this.nombreArchivoReporte(),
+            image: { type: 'jpeg', quality: 0.96 },
+            html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff', scrollX: 0, scrollY: 0 },
+            jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+            pagebreak: { mode: ['css'], before: '.rd-salto', avoid: ['.rd-kpi', '.rd-hrow', 'tr', '.rd-cal', '.rd-firmas', '.rd-total-final', '.rd-barras'] }
+        };
+        return { w: html2pdf().set(opt).from(html), quitar: () => {} };
     },
 
     exportarPDF: function() {
-        const elemento = document.getElementById('reporte-pdf-container');
-        const filename = 'Resumen_Asistencia_' + state.currentMesAsistencia.format('MM_YYYY') + '.pdf';
-        
-        const opt = {
-            margin:       10,
-            filename:     filename,
-            image:        { type: 'jpeg', quality: 0.98 },
-            html2canvas:  { scale: 2 },
-            jsPDF:        { unit: 'mm', format: 'a4', orientation: 'portrait' }
-        };
+        if (typeof html2pdf === 'undefined') { this.toast('No se pudo cargar el generador de PDF. Revisa tu conexión.'); return; }
+        this.toast('Generando PDF…');
+        const { w, quitar } = this.pdfWorker();
+        w.save().then(quitar, (e) => { quitar(); console.error(e); this.toast('No se pudo generar el PDF.'); });
+    },
 
-        html2pdf().set(opt).from(elemento).save();
+    // En el celular abre el menú de compartir (WhatsApp, correo…) con el PDF adjunto
+    compartirReporte: function() {
+        if (typeof html2pdf === 'undefined') { this.toast('No se pudo cargar el generador de PDF. Revisa tu conexión.'); return; }
+        const nombre = this.nombreArchivoReporte();
+        this.toast('Preparando PDF…');
+        const { w, quitar } = this.pdfWorker();
+        w.outputPdf('blob').then(blob => {
+            quitar();
+            const archivo = new File([blob], nombre, { type: 'application/pdf' });
+            if (navigator.canShare && navigator.canShare({ files: [archivo] })) {
+                return navigator.share({ files: [archivo], title: nombre.replace(/_/g, ' ').replace('.pdf', '') }).catch(() => {});
+            }
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url; a.download = nombre;
+            document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 3000);
+            this.toast('PDF descargado.');
+        }, (e) => { quitar(); console.error(e); this.toast('No se pudo generar el PDF.'); });
     },
 
     // --- Helpers Globales ---
@@ -2158,6 +2161,7 @@ const app = {
         document.querySelectorAll('#seg-tema button').forEach(b => { b.onclick = () => this.aplicarTema(b.dataset.tema); });
         this.aplicarTema(tema);
 
+        document.querySelectorAll('#seg-reporte button').forEach(b => { b.onclick = () => this.elegirTipoReporte(b.dataset.tipo); });
         document.querySelectorAll('#seg-equipo button').forEach(b => {
             b.onclick = () => {
                 state.filtroEquipo = b.dataset.filtro;
@@ -2438,6 +2442,10 @@ const app = {
                 <button type="button" class="row row-btn" onclick="app.verCalendarioDe('${esc(t.id)}')">
                     <span class="row-icon" style="--c: var(--red)"><i class="ph-fill ph-calendar-dots"></i></span>
                     <span class="row-label">Ver calendario</span><i class="ph ph-caret-right row-chevron"></i>
+                </button>
+                <button type="button" class="row row-btn" onclick="app.verReporteTrabajador('${esc(t.id)}')">
+                    <span class="row-icon" style="--c: var(--indigo)"><i class="ph-fill ph-file-text"></i></span>
+                    <span class="row-label">Liquidación del mes (PDF)</span><i class="ph ph-caret-right row-chevron"></i>
                 </button>
                 <button type="button" class="row row-btn" onclick="app.compartirDe('${esc(t.id)}')">
                     <span class="row-icon" style="--c: var(--green)"><i class="ph-fill ph-share-fat"></i></span>
