@@ -57,14 +57,14 @@ const FERIADOS_BASE = {
 const feriadoDe = (fechaStr) => (state.feriados && state.feriados[fechaStr]) || FERIADOS_BASE[fechaStr] || '';
 
 // Colores para distinguir obras en el ingreso rápido (según posición en la lista de obras)
-const COLORES_OBRA = ['var(--blue)', 'var(--orange)', 'var(--green)', 'var(--purple)', 'var(--pink)', 'var(--indigo)', 'var(--teal)', 'var(--brown)', 'var(--red)', 'var(--yellow)'];
+const COLORES_OBRA = ['var(--blue)', 'var(--orange)', 'var(--green)', 'var(--purple)', 'var(--pink)', 'var(--indigo)', 'var(--teal)', 'var(--brown)', 'var(--red)', 'var(--mint)'];
 const PINCEL_BORRAR = '__borrar';
 const inicioApp = Date.now();
 let cloudReady = false;      // true cuando llegó el primer snapshot de Firestore
 let arrastre = null;         // estado del arrastre de rango en el calendario
 let ultimoArrastre = 0;      // para ignorar el click que sigue a un arrastre
 let toastTimer = null;
-const APP_VERSION = 'v66';
+const APP_VERSION = 'v67';
 let listaEstado = null;       // estado de la hoja "Pasar lista"
 const CAMPOS = ['trabajadores', 'obras', 'asistencia', 'adelantos', 'notas', 'feriados'];
 let syncBloqueada = false;   // true mientras este dispositivo tenga datos sin subir y no se haya resuelto
@@ -829,7 +829,7 @@ const app = {
     },
 
     colorHex: function(obraId) {
-        const HEX = ['#007AFF', '#FF9500', '#34C759', '#AF52DE', '#FF2D55', '#5856D6', '#30B0C7', '#A2845E', '#FF3B30', '#E6B800'];
+        const HEX = ['#007AFF', '#FF9500', '#34C759', '#AF52DE', '#FF2D55', '#5856D6', '#30B0C7', '#A2845E', '#FF3B30', '#00A69C'];
         const idx = state.obras.findIndex(o => o.id === obraId);
         return idx === -1 ? '#8E8E93' : HEX[idx % HEX.length];
     },
