@@ -34,6 +34,7 @@ const state = {
     currentMesReporte: dayjs(),
     trabajadorSeleccionadoAsistencia: null,
     // Preferencia de interfaz (solo de este dispositivo, NO se guarda en Firestore)
+    filtroEquipo: 'activos',
     pincel: (function(){ try { return localStorage.getItem('ui_pincel') || ''; } catch(e) { return ''; } })()
 };
 
@@ -56,14 +57,15 @@ const FERIADOS_BASE = {
 const feriadoDe = (fechaStr) => (state.feriados && state.feriados[fechaStr]) || FERIADOS_BASE[fechaStr] || '';
 
 // Colores para distinguir obras en el ingreso rápido (según posición en la lista de obras)
-const COLORES_OBRA = ['#38bdf8', '#fbbf24', '#34d399', '#c084fc', '#fb923c', '#f472b6', '#a3e635', '#22d3ee'];
+const COLORES_OBRA = ['var(--blue)', 'var(--orange)', 'var(--green)', 'var(--purple)', 'var(--pink)', 'var(--indigo)', 'var(--teal)', 'var(--brown)', 'var(--red)', 'var(--yellow)'];
 const PINCEL_BORRAR = '__borrar';
 const inicioApp = Date.now();
 let cloudReady = false;      // true cuando llegó el primer snapshot de Firestore
 let arrastre = null;         // estado del arrastre de rango en el calendario
 let ultimoArrastre = 0;      // para ignorar el click que sigue a un arrastre
 let toastTimer = null;
-const APP_VERSION = 'v63';
+const APP_VERSION = 'v64';
+let listaEstado = null;       // estado de la hoja "Pasar lista"
 const CAMPOS = ['trabajadores', 'obras', 'asistencia', 'adelantos', 'notas', 'feriados'];
 let syncBloqueada = false;   // true mientras este dispositivo tenga datos sin subir y no se haya resuelto
 let nubePendiente = null;    // último documento recibido de la nube mientras está bloqueada
@@ -113,6 +115,7 @@ const app = {
             return;
         }
 
+        try { this.prepararInterfaz(); } catch(e) { console.error("Error en prepararInterfaz:", e); }
         try { this.loadData(); } catch(e) { console.error("Error en loadData:", e); }
         try { this.setupNavigation(); } catch(e) { console.error("Error en setupNavigation:", e); }
         
@@ -225,6 +228,7 @@ const app = {
         this.updateDashboard();
         this.renderTrabajadores();
         this.renderObras();
+        if (listaEstado && document.getElementById('modal-lista').classList.contains('active') && !this.listaDirty()) this.cambiarFechaLista(listaEstado.fecha, true);
         cloudReady = true;
         if (!arrastre) this.renderCalendario();
         const vistaReportes = document.getElementById('view-reportes');
@@ -386,9 +390,19 @@ const app = {
                         // Actualizar datos si es necesario al entrar a la vista
                         try {
                             if(targetId === 'dashboard') this.updateDashboard();
-                            if(targetId === 'asistencia') this.renderCalendario();
+                            if(targetId === 'asistencia') {
+                                const sel = document.getElementById('select-trabajador-asistencia');
+                                const act = this.trabajadoresActivos();
+                                if (sel && !sel.value && act.length) { this.seleccionarTrabajador(act[0].id); }
+                                else this.renderCalendario();
+                                this.renderStrip();
+                            }
+                            if(targetId === 'trabajadores') this.renderTrabajadores();
+                            if(targetId === 'obras') this.renderObras();
                             if(targetId === 'view-reportes') this.renderReporte();
                         } catch(e) { console.error("Error al actualizar vista:", e); }
+                        const main = document.querySelector('.main-content');
+                        if (main) main.scrollTop = 0;
                     } else {
                         view.classList.remove('active');
                     }
@@ -416,31 +430,39 @@ const app = {
         if (modalId === 'modal-trabajador' && idToEdit) {
             const t = state.trabajadores.find(x => x.id === idToEdit);
             if (t) {
-                document.getElementById('titulo-modal-trabajador').innerText = "Editar Trabajador";
+                document.getElementById('titulo-modal-trabajador').innerText = "Editar";
                 document.getElementById('trabajador-id').value = t.id;
-                document.getElementById('trabajador-nombre').value = t.nombre;
-                document.getElementById('trabajador-rut').value = t.rut;
-                document.getElementById('trabajador-especialidad').value = t.especialidad;
-                document.getElementById('trabajador-sueldo').value = t.sueldo;
+                document.getElementById('trabajador-nombre').value = t.nombre || '';
+                document.getElementById('trabajador-rut').value = t.rut || '';
+                document.getElementById('trabajador-especialidad').value = t.especialidad || '';
+                document.getElementById('trabajador-sueldo').value = t.sueldo || '';
+                document.getElementById('trabajador-activo').checked = this.estaActivo(t);
             }
+            this.prepararFormTrabajador(true);
         } else if (modalId === 'modal-trabajador') {
-            document.getElementById('titulo-modal-trabajador').innerText = "Nuevo Trabajador";
+            document.getElementById('titulo-modal-trabajador').innerText = "Nuevo trabajador";
             document.getElementById('trabajador-id').value = "";
+            document.getElementById('trabajador-activo').checked = true;
+            this.prepararFormTrabajador(false);
+            setTimeout(() => { const n = document.getElementById('trabajador-nombre'); if (n && window.innerWidth > 899) n.focus(); }, 350);
         }
 
         // Si es edición de obra
         if (modalId === 'modal-obra' && idToEdit) {
             const o = state.obras.find(x => x.id === idToEdit);
             if (o) {
-                document.getElementById('titulo-modal-obra').innerText = "Editar Obra";
+                document.getElementById('titulo-modal-obra').innerText = "Editar faena";
                 document.getElementById('obra-id').value = o.id;
-                document.getElementById('obra-nombre').value = o.nombre;
-                document.getElementById('obra-direccion').value = o.direccion;
-                document.getElementById('obra-estado').value = o.estado;
+                document.getElementById('obra-nombre').value = o.nombre || '';
+                document.getElementById('obra-direccion').value = o.direccion || '';
+                document.getElementById('obra-estado').value = o.estado || 'Activa';
             }
+            document.getElementById('btn-eliminar-obra').style.display = '';
         } else if (modalId === 'modal-obra') {
-            document.getElementById('titulo-modal-obra').innerText = "Nueva Obra";
+            document.getElementById('titulo-modal-obra').innerText = "Nueva faena";
             document.getElementById('obra-id').value = "";
+            document.getElementById('obra-estado').value = 'Activa';
+            document.getElementById('btn-eliminar-obra').style.display = 'none';
         }
     },
 
@@ -452,35 +474,57 @@ const app = {
     guardarTrabajador: function(e) {
         e.preventDefault();
         const id = document.getElementById('trabajador-id').value;
-        const nombre = document.getElementById('trabajador-nombre').value;
-        const rut = document.getElementById('trabajador-rut').value;
-        const especialidad = document.getElementById('trabajador-especialidad').value;
+        const nombre = document.getElementById('trabajador-nombre').value.trim();
+        const rut = document.getElementById('trabajador-rut').value.trim();
+        const especialidad = document.getElementById('trabajador-especialidad').value.trim();
         const sueldo = parseInt(document.getElementById('trabajador-sueldo').value);
+        const activo = document.getElementById('trabajador-activo').checked;
+        if (!nombre || !(sueldo > 0)) return;
 
         if (id) {
-            // Editar
+            // Editar: se conservan todos los campos existentes del trabajador
             const index = state.trabajadores.findIndex(x => x.id === id);
             if (index > -1) {
-                state.trabajadores[index] = { id, nombre, rut, especialidad, sueldo };
+                const t = Object.assign({}, state.trabajadores[index], { nombre, rut, especialidad, sueldo });
+                if (activo) delete t.activo; else t.activo = false;
+                state.trabajadores[index] = t;
             }
         } else {
-            // Nuevo
-            const nuevoId = 't_' + Date.now();
-            state.trabajadores.push({ id: nuevoId, nombre, rut, especialidad, sueldo });
+            const t = { id: 't_' + Date.now(), nombre, rut, especialidad, sueldo };
+            if (!activo) t.activo = false;
+            state.trabajadores.push(t);
         }
 
         this.guardarDatos('trabajadores', state.trabajadores);
         this.renderTrabajadores();
         this.updateSelects();
+
+        if (this._agregarOtro && !id) {
+            // Seguir agregando: se limpia el formulario y la hoja queda abierta
+            document.getElementById('form-trabajador').reset();
+            document.getElementById('trabajador-id').value = '';
+            document.getElementById('trabajador-activo').checked = true;
+            this.prepararFormTrabajador(false);
+            this.toast(`${nombre} agregado`);
+            document.getElementById('trabajador-nombre').focus();
+            return;
+        }
         this.cerrarModal('modal-trabajador');
+        this.toast(id ? 'Cambios guardados' : `${nombre} agregado al equipo`);
     },
 
     eliminarTrabajador: function(id) {
-        if (confirm("¿Estás seguro de eliminar este trabajador? Se mantendrá su registro de asistencia histórico pero no se podrá asignar a nuevas obras.")) {
+        const t = state.trabajadores.find(x => x.id === id);
+        if (!t) return;
+        if (confirm(`¿Eliminar a ${t.nombre}?\n\nSi solo dejó de trabajar contigo, es mejor APAGARLO: así no aparece en la lista pero conservas sus datos.\n\nSu asistencia histórica se mantiene en la base de datos.`)) {
             state.trabajadores = state.trabajadores.filter(x => x.id !== id);
             this.guardarDatos('trabajadores', state.trabajadores);
+            this.cerrarModal('modal-trabajador');
+            this.cerrarModal('modal-persona');
             this.renderTrabajadores();
             this.updateSelects();
+            this.renderCalendario();
+            this.toast('Trabajador eliminado');
         }
     },
 
@@ -742,79 +786,59 @@ const app = {
         const select = document.getElementById('select-trabajador-asistencia');
         const shareBtn = document.getElementById('btn-share-resumen');
         state.currentTrabajadorAsistencia = select.value;
-        if (shareBtn) shareBtn.style.display = state.currentTrabajadorAsistencia ? 'flex' : 'none';
+        if (shareBtn) shareBtn.style.display = state.currentTrabajadorAsistencia ? '' : 'none';
         this.renderCalendario();
+        this.renderStrip();
     },
 
-    // Pasa al trabajador anterior/siguiente de la lista (para ingresar a varios seguidos)
+    // Pasa al trabajador activo anterior/siguiente
     cambiarTrabajadorRelativo: function(delta) {
         const select = document.getElementById('select-trabajador-asistencia');
-        const n = state.trabajadores.length;
+        const lista = this.trabajadoresActivos();
+        const n = lista.length;
         if (!select || n === 0) return;
-        let idx = state.trabajadores.findIndex(t => t.id === select.value);
+        let idx = lista.findIndex(t => t.id === select.value);
         idx = idx === -1 ? (delta > 0 ? 0 : n - 1) : (idx + delta + n) % n;
-        select.value = state.trabajadores[idx].id;
-        this.cambiarTrabajadorAsistencia();
-    },
-
-    renderTrabajadores: function() {
-        const tbody = document.getElementById('tabla-trabajadores-body');
-        tbody.innerHTML = '';
-        
-        if (state.trabajadores.length === 0) {
-            tbody.innerHTML = `<tr><td colspan="5" class="empty-state-cell" style="text-align:center; color: var(--text-muted);">No hay trabajadores registrados</td></tr>`;
-            return;
-        }
-
-        state.trabajadores.forEach(t => {
-            const tr = document.createElement('tr');
-            tr.innerHTML = `
-                <td data-label="Nombre Completo"><strong>${t.nombre}</strong></td>
-                <td data-label="RUT">${t.rut}</td>
-                <td data-label="Especialidad">${t.especialidad}</td>
-                <td data-label="Sueldo Diario" style="color: var(--success); font-weight: 600;">${formatoMoneda.format(t.sueldo)}</td>
-                <td data-label="Acciones">
-                    <button class="icon-btn" onclick="app.abrirModal('modal-trabajador', '${t.id}')"><i class="ph ph-pencil-simple"></i></button>
-                    <button class="icon-btn" style="color: var(--danger)" onclick="app.eliminarTrabajador('${t.id}')"><i class="ph ph-trash"></i></button>
-                </td>
-            `;
-            tbody.appendChild(tr);
-        });
+        this.seleccionarTrabajador(lista[idx].id);
     },
 
     // --- Obras ---
     guardarObra: function(e) {
         e.preventDefault();
         const id = document.getElementById('obra-id').value;
-        const nombre = document.getElementById('obra-nombre').value;
-        const direccion = document.getElementById('obra-direccion').value;
+        const nombre = document.getElementById('obra-nombre').value.trim();
+        const direccion = document.getElementById('obra-direccion').value.trim();
         const estado = document.getElementById('obra-estado').value;
+        if (!nombre) return;
 
         if (id) {
-            // Editar
             const index = state.obras.findIndex(x => x.id === id);
-            if (index > -1) {
-                state.obras[index] = { id, nombre, direccion, estado };
-            }
+            if (index > -1) state.obras[index] = Object.assign({}, state.obras[index], { nombre, direccion, estado });
         } else {
-            // Nueva
-            const nuevoId = 'o_' + Date.now();
-            state.obras.push({ id: nuevoId, nombre, direccion, estado });
+            state.obras.push({ id: 'o_' + Date.now(), nombre, direccion, estado });
         }
 
         this.guardarDatos('obras', state.obras);
         this.renderObras();
         this.updateSelects();
+        this.updateDashboard();
+        this.renderCalendario();
         this.cerrarModal('modal-obra');
+        this.toast(id ? 'Faena actualizada' : `Faena "${nombre}" creada`);
     },
 
     eliminarObra: function(id) {
-        if(confirm("¿Estás seguro de eliminar esta obra?")) {
-            state.obras = state.obras.filter(o => o.id !== id);
+        const o = state.obras.find(x => x.id === id);
+        if (!o) return;
+        if (confirm(`¿Eliminar la faena "${o.nombre}"?\n\nSi ya terminó, es mejor marcarla como Terminada: así sus días siguen apareciendo con nombre en los reportes.`)) {
+            state.obras = state.obras.filter(x => x.id !== id);
             this.guardarDatos('obras', state.obras);
+            this.cerrarModal('modal-obra');
+            this.cerrarModal('modal-faena');
             this.renderObras();
             this.updateSelects();
             this.updateDashboard();
+            this.renderCalendario();
         }
     },
 
@@ -1299,34 +1323,6 @@ const app = {
         html2pdf().set(opt).from(elemento).save();
     },
 
-    renderObras: function() {
-        const tbody = document.getElementById('tabla-obras-body');
-        tbody.innerHTML = '';
-        
-        if (state.obras.length === 0) {
-            tbody.innerHTML = `<tr><td colspan="4" class="empty-state-cell" style="text-align:center; color: var(--text-muted);">No hay obras registradas</td></tr>`;
-            return;
-        }
-
-        state.obras.forEach(o => {
-            const estadoBadge = o.estado === 'Activa' 
-                ? `<span style="background: rgba(16,185,129,0.2); color: var(--success); padding: 4px 8px; border-radius: 4px; font-size: 0.8rem;">Activa</span>` 
-                : `<span style="background: rgba(148,163,184,0.2); color: var(--text-muted); padding: 4px 8px; border-radius: 4px; font-size: 0.8rem;">Terminada</span>`;
-            
-            const tr = document.createElement('tr');
-            tr.innerHTML = `
-                <td data-label="Nombre de la Obra"><strong>${o.nombre}</strong></td>
-                <td data-label="Dirección">${o.direccion}</td>
-                <td data-label="Estado">${estadoBadge}</td>
-                <td data-label="Acciones">
-                    <button class="icon-btn" onclick="app.abrirModal('modal-obra', '${o.id}')"><i class="ph ph-pencil-simple"></i></button>
-                    <button class="icon-btn" style="color: var(--danger)" onclick="app.eliminarObra('${o.id}')"><i class="ph ph-trash"></i></button>
-                </td>
-            `;
-            tbody.appendChild(tr);
-        });
-    },
-
     // --- Helpers Globales ---
     // Documento completo, con el mismo esquema de siempre
     docCompleto: function() {
@@ -1404,16 +1400,24 @@ const app = {
         const selectTrabajador = document.getElementById('select-trabajador-asistencia');
         const valActualT = selectTrabajador.value;
         selectTrabajador.innerHTML = '<option value="">Seleccione un trabajador...</option>';
-        state.trabajadores.forEach(t => {
+        this.trabajadoresActivos().forEach(t => {
             const opt = document.createElement('option');
             opt.value = t.id;
             opt.innerText = t.nombre;
             selectTrabajador.appendChild(opt);
         });
+        const off = state.trabajadores.filter(t => !this.estaActivo(t));
+        if (off.length) {
+            const g = document.createElement('optgroup');
+            g.label = 'Apagados';
+            off.forEach(t => { const opt = document.createElement('option'); opt.value = t.id; opt.innerText = t.nombre; g.appendChild(opt); });
+            selectTrabajador.appendChild(g);
+        }
         if(valActualT) selectTrabajador.value = valActualT;
+        this.renderStrip();
 
         const selectObra = document.getElementById('select-obra-dia');
-        selectObra.innerHTML = '<option value="">(Sin obra / no trabajó)</option>';
+        selectObra.innerHTML = '<option value="">(Sin faena / no trabajó)</option>';
         state.obras.filter(o => o.estado === 'Activa').forEach(o => {
             const opt = document.createElement('option');
             opt.value = o.id;
@@ -1421,67 +1425,6 @@ const app = {
             selectObra.appendChild(opt);
         });
         this.renderPincelBar();
-    },
-
-    // --- Dashboard ---
-    updateDashboard: function() {
-        document.getElementById('current-month-dashboard').innerText = state.currentMesAsistencia.format('MMMM YYYY').replace(/^\w/, c => c.toUpperCase());
-        document.getElementById('stat-trabajadores').innerText = state.trabajadores.length;
-        const verEl = document.getElementById('app-version');
-        if (verEl) verEl.innerText = APP_VERSION;
-        document.getElementById('stat-obras').innerText = state.obras.filter(o => o.estado === 'Activa').length;
-
-        // Calcular pago total estimado del mes actual y costos por obra
-        const mesActualKey = state.currentMesAsistencia.format('YYYY-MM');
-        let totalPagar = 0;
-        let costoPorObra = {};
-        
-        // Inicializar costo de obras activas
-        state.obras.filter(o => o.estado === 'Activa').forEach(o => {
-            costoPorObra[o.id] = { nombre: o.nombre, total: 0, dias: 0 };
-        });
-
-        if (state.asistencia[mesActualKey]) {
-            Object.keys(state.asistencia[mesActualKey]).forEach(tId => {
-                const diasObj = state.asistencia[mesActualKey][tId];
-                const diasTrabajados = Object.keys(diasObj).length;
-                const trabajador = state.trabajadores.find(t => t.id === tId);
-                
-                if (trabajador) {
-                    const pagoBruto = diasTrabajados * trabajador.sueldo;
-                    let adelanto = 0;
-                    if(state.adelantos[mesActualKey] && state.adelantos[mesActualKey][tId]) {
-                        const diasAdelanto = state.adelantos[mesActualKey][tId];
-                        for (const f in diasAdelanto) {
-                            adelanto += (diasAdelanto[f].monto || 0);
-                        }
-                    }
-                    totalPagar += (pagoBruto - adelanto);
-
-                    // Repartir el sueldo entre las obras donde trabajó
-                    Object.values(diasObj).forEach(obraId => {
-                        if (costoPorObra[obraId]) {
-                            costoPorObra[obraId].total += trabajador.sueldo; // suma un día de sueldo a la obra
-                            costoPorObra[obraId].dias += 1;
-                        }
-                    });
-                }
-            });
-        }
-
-        document.getElementById('stat-total-pago').innerText = formatoMoneda.format(Math.max(0, totalPagar));
-
-        // Renderizar lista de costos por obra en el Dashboard
-        const ulCostos = document.getElementById('lista-costos-obra');
-        ulCostos.innerHTML = '';
-        Object.values(costoPorObra).forEach(obraData => {
-            const li = document.createElement('li');
-            li.innerHTML = `
-                <span class="costo-obra-nombre">${obraData.nombre} <small style="color:var(--text-muted); font-weight:normal;">(${obraData.dias} días)</small></span>
-                <span class="costo-obra-monto">${formatoMoneda.format(obraData.total)}</span>
-            `;
-            ulCostos.appendChild(li);
-        });
     },
 
     // --- Asistencia y Calendario ---
@@ -1635,7 +1578,8 @@ const app = {
                     const obraId = asisT[fechaStr];
                     const obra = state.obras.find(o => o.id === obraId);
                     const color = this.colorObra(obraId);
-                    html += `<div class="day-obra" style="--obra-color:${color}">${obra ? esc(obra.nombre) : 'Obra Desconocida'}</div>`;
+                    cell.style.setProperty('--obra-color', color);
+                    html += `<div class="day-obra">${obra ? esc(obra.nombre) : 'Obra Desconocida'}</div>`;
                     diasTrabajados++;
                 }
 
@@ -1745,7 +1689,7 @@ const app = {
         el.classList.remove('destacado');
         const actual = this.pincelValido();
         if (!actual) {
-            el.innerText = 'Elige una obra y toca los días para marcarlos. En "Detalle", al tocar un día se abre su ficha (adelanto y nota).';
+            el.innerText = 'Elige una faena y toca los días para marcarlos. En "Detalle", al tocar un día se abre su ficha (adelanto y nota).';
         } else if (actual === PINCEL_BORRAR) {
             el.innerText = 'Toca un día (o arrastra un rango) para quitar la asistencia. Adelantos y notas no se borran.';
         } else {
@@ -2135,10 +2079,804 @@ const app = {
         this.renderCalendario();
     },
 
+    // =====================================================================
+    //  v64 — Rediseño iOS: helpers, widgets, equipo, faenas, pasar lista
+    // =====================================================================
+
+    // ---------- Helpers de datos ----------
+    estaActivo: function(t) { return !!t && t.activo !== false; },
+    trabajadoresActivos: function() {
+        return state.trabajadores.filter(t => this.estaActivo(t)).sort((a, b) => (a.nombre || '').localeCompare(b.nombre || '', 'es'));
+    },
+    obrasActivas: function() { return state.obras.filter(o => o.estado === 'Activa'); },
+
+    iniciales: function(nombre) {
+        const p = String(nombre || '?').trim().split(/\s+/).filter(Boolean);
+        return ((p[0] || '?')[0] + (p.length > 1 ? p[1][0] : '')).toUpperCase();
+    },
+    colorPersona: function(id) {
+        const pal = ['var(--blue)', 'var(--orange)', 'var(--green)', 'var(--purple)', 'var(--pink)', 'var(--indigo)', 'var(--teal)', 'var(--brown)', 'var(--red)'];
+        let h = 0;
+        String(id || '').split('').forEach(c => { h = (h * 31 + c.charCodeAt(0)) >>> 0; });
+        return pal[h % pal.length];
+    },
+    avatarHTML: function(t, extra) {
+        return `<span class="avatar ${extra || ''} ${this.estaActivo(t) ? '' : 'apagado'}" style="--av:${this.colorPersona(t.id)}">${esc(this.iniciales(t.nombre))}</span>`;
+    },
+    primerNombre: function(nombre) { return String(nombre || '').trim().split(/\s+/)[0] || ''; },
+    plata: function(n) { return formatoMoneda.format(Math.round(n || 0)); },
+    plataCorta: function(n) {
+        n = Math.round(n || 0);
+        if (Math.abs(n) >= 1000000) return '$' + (n / 1000000).toLocaleString('es-CL', { maximumFractionDigits: 1 }) + ' M';
+        if (Math.abs(n) >= 10000) return '$' + Math.round(n / 1000).toLocaleString('es-CL') + ' mil';
+        return formatoMoneda.format(n);
+    },
+    // Totales de un trabajador en un mes
+    statsTrabajador: function(tId, mesKey) {
+        const t = state.trabajadores.find(x => x.id === tId);
+        const dias = Object.keys(((state.asistencia[mesKey] || {})[tId]) || {}).length;
+        let adelantos = 0;
+        const ad = ((state.adelantos[mesKey] || {})[tId]) || {};
+        for (const f in ad) adelantos += (ad[f] && ad[f].monto) || 0;
+        const ganado = dias * ((t && t.sueldo) || 0);
+        return { dias, adelantos, ganado, pagar: Math.max(0, ganado - adelantos) };
+    },
+    // Totales de una faena en un mes
+    statsObra: function(oId, mesKey) {
+        const porT = state.asistencia[mesKey] || {};
+        let dias = 0, costo = 0;
+        const personas = {};
+        Object.keys(porT).forEach(tId => {
+            const t = state.trabajadores.find(x => x.id === tId);
+            Object.values(porT[tId] || {}).forEach(o => {
+                if (o !== oId) return;
+                dias++;
+                costo += (t && t.sueldo) || 0;
+                personas[tId] = (personas[tId] || 0) + 1;
+            });
+        });
+        return { dias, costo, personas };
+    },
+    obraDe: function(tId, fecha) { return (((state.asistencia[fecha.slice(0, 7)] || {})[tId]) || {})[fecha] || null; },
+
+    irA: function(target) {
+        const item = document.querySelector(`.nav-item[data-target="${target}"]`);
+        if (item) item.click();
+    },
+
+    // ---------- Apariencia ----------
+    aplicarTema: function(tema) {
+        try { localStorage.setItem('ui_tema', tema); } catch (e) {}
+        if (tema === 'claro' || tema === 'oscuro') document.documentElement.setAttribute('data-tema', tema);
+        else document.documentElement.removeAttribute('data-tema');
+        document.querySelectorAll('#seg-tema button').forEach(b => b.classList.toggle('activo', b.dataset.tema === (tema || 'auto')));
+    },
+
+    prepararInterfaz: function() {
+        let tema = 'auto';
+        try { tema = localStorage.getItem('ui_tema') || 'auto'; } catch (e) {}
+        document.querySelectorAll('#seg-tema button').forEach(b => { b.onclick = () => this.aplicarTema(b.dataset.tema); });
+        this.aplicarTema(tema);
+
+        document.querySelectorAll('#seg-equipo button').forEach(b => {
+            b.onclick = () => {
+                state.filtroEquipo = b.dataset.filtro;
+                document.querySelectorAll('#seg-equipo button').forEach(x => x.classList.toggle('activo', x === b));
+                this.renderTrabajadores();
+            };
+        });
+        document.querySelectorAll('#seg-lista-dia button').forEach(b => {
+            b.onclick = () => {
+                if (b.dataset.dia === 'otro') {
+                    const inp = document.getElementById('lista-fecha-input');
+                    inp.value = listaEstado ? listaEstado.fecha : dayjs().format('YYYY-MM-DD');
+                    try { inp.showPicker(); } catch (e) { inp.click(); }
+                } else {
+                    this.cambiarFechaLista(dayjs().add(parseInt(b.dataset.dia), 'day').format('YYYY-MM-DD'));
+                }
+            };
+        });
+
+        // Tocar fuera de una hoja la cierra (como en iOS); Esc también
+        document.querySelectorAll('.modal-overlay').forEach(ov => {
+            ov.addEventListener('click', (e) => { if (e.target === ov) this.cerrarModal(ov.id); });
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.key !== 'Escape') return;
+            const abiertos = document.querySelectorAll('.modal-overlay.active');
+            if (abiertos.length) this.cerrarModal(abiertos[abiertos.length - 1].id);
+        });
+
+        const ver = document.getElementById('app-version');
+        if (ver) ver.innerText = APP_VERSION;
+    },
+
+    // ---------- Inicio: widgets ----------
+    updateDashboard: function() {
+        const cont = document.getElementById('widgets');
+        const verEl = document.getElementById('app-version');
+        if (verEl) verEl.innerText = APP_VERSION;
+        const mesBtn = document.getElementById('current-month-dashboard');
+        if (mesBtn) mesBtn.innerText = state.currentMesAsistencia.format('MMMM YYYY');
+        if (!cont) return;
+
+        const hoy = dayjs();
+        const hoyStr = hoy.format('YYYY-MM-DD');
+        const h = hoy.hour();
+        const fechaEl = document.getElementById('inicio-fecha');
+        if (fechaEl) fechaEl.innerText = hoy.format('dddd D [de] MMMM');
+        const saludo = document.getElementById('inicio-saludo');
+        if (saludo) saludo.innerText = h < 12 ? 'Buenos días' : (h < 20 ? 'Buenas tardes' : 'Buenas noches');
+
+        const activos = this.trabajadoresActivos();
+        const apagados = state.trabajadores.length - activos.length;
+        const mesKey = state.currentMesAsistencia.format('YYYY-MM');
+        const mesTxt = state.currentMesAsistencia.format('MMMM');
+
+        // Hoy
+        const presentes = activos.filter(t => this.obraDe(t.id, hoyStr));
+        const pend = activos.filter(t => !this.obraDe(t.id, hoyStr));
+        const frac = activos.length ? presentes.length / activos.length : 0;
+        const R = 40, C = 2 * Math.PI * R;
+        const feriadoHoy = feriadoDe(hoyStr);
+        const notaHoy = feriadoHoy ? `Feriado: ${esc(feriadoHoy)}` : (hoy.day() === 0 ? 'Domingo' : 'en faena hoy');
+
+        // Mes
+        let ganado = 0, adelantos = 0, jornadas = 0;
+        state.trabajadores.forEach(t => {
+            const s = this.statsTrabajador(t.id, mesKey);
+            ganado += s.ganado; adelantos += s.adelantos; jornadas += s.dias;
+        });
+        const porPagar = Math.max(0, ganado - adelantos);
+
+        // Semana actual (lunes a domingo)
+        const lunes = hoy.subtract((hoy.day() + 6) % 7, 'day');
+        const semana = [];
+        for (let i = 0; i < 7; i++) {
+            const d = lunes.add(i, 'day');
+            const f = d.format('YYYY-MM-DD');
+            const porT = state.asistencia[f.slice(0, 7)] || {};
+            let n = 0;
+            Object.keys(porT).forEach(tId => { if (porT[tId] && porT[tId][f]) n++; });
+            semana.push({ d, f, n });
+        }
+        const maxSem = Math.max(1, ...semana.map(s => s.n), activos.length);
+        const totalSem = semana.reduce((a, s) => a + s.n, 0);
+
+        // Faenas del mes
+        const faenas = state.obras.map(o => ({ o, s: this.statsObra(o.id, mesKey) }))
+            .filter(x => x.s.dias > 0 || x.o.estado === 'Activa')
+            .sort((a, b) => b.s.costo - a.s.costo);
+        const maxCosto = Math.max(1, ...faenas.map(x => x.s.costo));
+        const nFaenasConDias = faenas.filter(x => x.s.dias > 0).length;
+
+        // Próximo feriado
+        let prox = null;
+        const todos = Object.assign({}, FERIADOS_BASE, state.feriados || {});
+        Object.keys(todos).sort().some(f => { if (f >= hoyStr) { prox = { f, n: todos[f] }; return true; } return false; });
+
+        let html = `
+        <div class="widget w-medium w-hoy tap" onclick="app.abrirPasarLista()">
+            <div class="w-head"><i class="ph-fill ph-sun"></i> Hoy <span class="w-head-right">${hoy.format('ddd D MMM')}</span></div>
+            <div class="w-hoy-flex">
+                <svg class="ring" viewBox="0 0 100 100" aria-hidden="true">
+                    <circle class="ring-bg" cx="50" cy="50" r="${R}"/>
+                    <circle class="ring-fg" cx="50" cy="50" r="${R}" transform="rotate(-90 50 50)" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${(C * (1 - frac)).toFixed(1)}"/>
+                </svg>
+                <div>
+                    <div class="w-big">${presentes.length}<span style="font-size:0.5em; opacity:0.75;"> / ${activos.length}</span></div>
+                    <div class="w-sub">${notaHoy}</div>
+                </div>
+            </div>
+            <button type="button" class="w-cta"><i class="ph-bold ph-check-circle"></i> ${presentes.length ? 'Revisar lista de hoy' : 'Pasar lista de hoy'}</button>
+        </div>
+
+        <div class="widget tap" style="--wc: var(--green)" onclick="app.irA('view-reportes')">
+            <div class="w-head"><i class="ph-fill ph-wallet"></i> Por pagar</div>
+            <div class="w-body">
+                <div class="w-mid">${this.plata(porPagar)}</div>
+                <div class="w-sub">${mesTxt}</div>
+            </div>
+            <div class="w-foot">Ganado ${this.plataCorta(ganado)}<br>Adelantos <span style="color:var(--red)">−${this.plataCorta(adelantos)}</span></div>
+        </div>
+
+        <div class="widget tap" style="--wc: var(--orange)" onclick="app.irA('asistencia')">
+            <div class="w-head"><i class="ph-fill ph-calendar-check"></i> Jornadas</div>
+            <div class="w-body">
+                <div class="w-big">${jornadas}</div>
+                <div class="w-sub">días-hombre en ${mesTxt}</div>
+            </div>
+            <div class="w-foot">${nFaenasConDias} ${nFaenasConDias === 1 ? 'faena' : 'faenas'} con trabajo</div>
+        </div>
+
+        <div class="widget w-medium" style="--wc: var(--teal)">
+            <div class="w-head"><i class="ph-fill ph-chart-bar"></i> Esta semana <span class="w-head-right">${totalSem} jornadas</span></div>
+            <div class="barras">
+                ${semana.map(s => `
+                <div class="barra ${s.f === hoyStr ? 'hoy' : ''}" title="${s.d.format('dddd D')}: ${s.n}">
+                    <span class="barra-n">${s.n || ''}</span>
+                    <div class="barra-col" style="height:100%"><span style="height:${Math.round(100 * s.n / maxSem)}%"></span></div>
+                    <span class="barra-d">${s.d.format('dd').slice(0, 2)}</span>
+                </div>`).join('')}
+            </div>
+        </div>
+
+        <div class="widget w-medium tap" style="--wc: var(--red)" onclick="app.abrirPasarLista()">
+            <div class="w-head"><i class="ph-fill ph-user-circle-dashed"></i> Sin registrar hoy <span class="w-head-right">${pend.length}</span></div>
+            ${activos.length === 0
+                ? `<div class="w-sub" style="margin-top:10px">Agrega trabajadores en Equipo.</div>`
+                : pend.length === 0
+                    ? `<div class="w-ok"><i class="ph-fill ph-check-circle"></i> Todo el equipo tiene registro hoy</div>`
+                    : `<div class="w-lista">${pend.slice(0, 12).map(t => this.avatarHTML(t)).join('')}${pend.length > 12 ? `<span class="avatar" style="--av: var(--gray)">+${pend.length - 12}</span>` : ''}</div>
+                       <div class="w-foot" style="margin-top:10px">${pend.slice(0, 3).map(t => esc(this.primerNombre(t.nombre))).join(', ')}${pend.length > 3 ? ' y otros' : ''}</div>`}
+        </div>
+
+        <div class="widget w-medium tap" style="--wc: var(--indigo)" onclick="app.irA('obras')">
+            <div class="w-head"><i class="ph-fill ph-hard-hat"></i> Faenas · ${mesTxt}</div>
+            ${faenas.length === 0 ? `<div class="w-sub" style="margin-top:10px">Crea tu primera faena.</div>` : `
+            <div class="w-faenas">
+                ${faenas.slice(0, 4).map(x => `
+                <div class="wf-row" style="--obra-color:${this.colorObra(x.o.id)}">
+                    <div class="wf-nombre"><i class="wf-dot"></i><span>${esc(x.o.nombre)}</span></div>
+                    <div class="wf-monto">${this.plataCorta(x.s.costo)} <span class="wf-dias">· ${x.s.dias} d</span></div>
+                    <div class="wf-barra"><span style="width:${Math.round(100 * x.s.costo / maxCosto)}%"></span></div>
+                </div>`).join('')}
+            </div>`}
+        </div>
+
+        <div class="widget tap" style="--wc: var(--purple)" onclick="app.irA('trabajadores')">
+            <div class="w-head"><i class="ph-fill ph-users-three"></i> Equipo</div>
+            <div class="w-body">
+                <div class="w-big">${activos.length}</div>
+                <div class="w-sub">activos</div>
+            </div>
+            <div class="w-foot">${apagados} ${apagados === 1 ? 'apagado' : 'apagados'}</div>
+        </div>
+
+        <div class="widget" style="--wc: var(--red)">
+            <div class="w-head"><i class="ph-fill ph-flag-banner"></i> Próximo feriado</div>
+            ${prox ? `<div class="w-body">
+                <div class="w-mid">${dayjs(prox.f).format('D MMM')}</div>
+                <div class="w-sub"><span class="cap1">${dayjs(prox.f).format('dddd')}</span></div>
+            </div>
+            <div class="w-foot">${esc(prox.n)}${dayjs(prox.f).diff(hoy.startOf('day'), 'day') > 0 ? ` · en ${dayjs(prox.f).diff(hoy.startOf('day'), 'day')} días` : ' · hoy'}</div>` : `<div class="w-sub" style="margin-top:10px">Sin feriados cargados.</div>`}
+        </div>`;
+        cont.innerHTML = html;
+    },
+
+    // ---------- Equipo ----------
+    renderTrabajadores: function() {
+        const cont = document.getElementById('lista-equipo');
+        if (!cont) return;
+        const filtro = state.filtroEquipo || 'activos';
+        const q = (document.getElementById('buscar-equipo') || {}).value || '';
+        const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+        const nq = norm(q).trim();
+        const mesKey = state.currentMesAsistencia.format('YYYY-MM');
+
+        const nAct = state.trabajadores.filter(t => this.estaActivo(t)).length;
+        const nOff = state.trabajadores.length - nAct;
+        const seg = document.querySelectorAll('#seg-equipo button');
+        if (seg.length === 3) {
+            seg[0].innerText = `Activos (${nAct})`;
+            seg[1].innerText = `Apagados (${nOff})`;
+            seg[2].innerText = `Todos (${state.trabajadores.length})`;
+            seg.forEach(b => b.classList.toggle('activo', b.dataset.filtro === filtro));
+        }
+
+        let lista = state.trabajadores.slice().sort((a, b) => (a.nombre || '').localeCompare(b.nombre || '', 'es'));
+        if (filtro === 'activos') lista = lista.filter(t => this.estaActivo(t));
+        if (filtro === 'inactivos') lista = lista.filter(t => !this.estaActivo(t));
+        if (nq) lista = lista.filter(t => norm(t.nombre + ' ' + t.rut + ' ' + t.especialidad).includes(nq));
+
+        if (state.trabajadores.length === 0) {
+            cont.innerHTML = `<div class="empty-state"><i class="ph ph-users-three"></i>Aún no hay trabajadores.<br><button type="button" class="btn-primary" style="margin-top:16px" onclick="app.abrirModal('modal-trabajador')"><i class="ph-bold ph-plus"></i> Agregar trabajador</button></div>`;
+            return;
+        }
+        if (lista.length === 0) {
+            cont.innerHTML = `<div class="empty-state"><i class="ph ph-magnifying-glass"></i>${nq ? 'Sin resultados.' : (filtro === 'inactivos' ? 'No hay trabajadores apagados.' : 'No hay trabajadores activos.')}</div>`;
+            return;
+        }
+        cont.innerHTML = `<div class="group">${lista.map(t => {
+            const s = this.statsTrabajador(t.id, mesKey);
+            return `<button type="button" class="persona-row tap" onclick="app.abrirPersona('${esc(t.id)}')">
+                ${this.avatarHTML(t)}
+                <span class="persona-info">
+                    <span class="persona-nombre" style="display:block">${esc(t.nombre)}${this.estaActivo(t) ? '' : '<span class="tag-apagado">Apagado</span>'}</span>
+                    <span class="persona-sub" style="display:block">${esc(t.especialidad || 'Sin oficio')} · ${this.plata(t.sueldo)}/día</span>
+                </span>
+                <span class="persona-dias">${s.dias ? s.dias + ' d' : ''}</span>
+                <i class="ph ph-caret-right row-chevron"></i>
+            </button>`;
+        }).join('')}
+            <button type="button" class="row row-btn" onclick="app.abrirModal('modal-trabajador')" style="color:var(--blue)">
+                <span class="row-icon" style="--c: var(--blue)"><i class="ph-bold ph-plus"></i></span><span class="row-label">Agregar trabajador</span>
+            </button>
+        </div>
+        <p class="group-footnote">Días trabajados en ${state.currentMesAsistencia.format('MMMM YYYY')}.</p>`;
+    },
+
+    abrirPersona: function(id) {
+        const t = state.trabajadores.find(x => x.id === id);
+        if (!t) return;
+        const mesKey = state.currentMesAsistencia.format('YYYY-MM');
+        const s = this.statsTrabajador(id, mesKey);
+        const porObra = {};
+        Object.values(((state.asistencia[mesKey] || {})[id]) || {}).forEach(o => { porObra[o] = (porObra[o] || 0) + 1; });
+        const filasObra = Object.keys(porObra).map(oId => {
+            const o = state.obras.find(x => x.id === oId);
+            return `<div class="row" style="--obra-color:${this.colorObra(oId)}"><i class="wf-dot"></i><span class="row-label">${esc(o ? o.nombre : 'Faena eliminada')}</span><span class="row-value">${porObra[oId]} d</span></div>`;
+        }).join('');
+
+        document.getElementById('persona-detalle').innerHTML = `
+            <div class="ficha-hero">
+                ${this.avatarHTML(t, 'lg')}
+                <h3>${esc(t.nombre)}</h3>
+                <p>${esc(t.especialidad || 'Sin oficio')}${t.rut ? ' · ' + esc(t.rut) : ''}</p>
+            </div>
+            <p class="group-caption">${state.currentMesAsistencia.format('MMMM YYYY')}</p>
+            <div class="tiles">
+                <div class="tile"><b>${s.dias}</b><span>días</span></div>
+                <div class="tile rojo"><b>${this.plataCorta(s.adelantos)}</b><span>adelantos</span></div>
+                <div class="tile verde"><b>${this.plataCorta(s.pagar)}</b><span>a pagar</span></div>
+            </div>
+            ${filasObra ? `<div class="group">${filasObra}</div>` : ''}
+            <div class="group">
+                <label class="row">
+                    <span class="row-icon" style="--c: var(--green)"><i class="ph-fill ph-power"></i></span>
+                    <span class="row-label">Activo</span>
+                    <input type="checkbox" class="switch" id="persona-activo" ${this.estaActivo(t) ? 'checked' : ''} onchange="app.cambiarActivo('${esc(t.id)}', this.checked)">
+                </label>
+                <div class="row">
+                    <span class="row-icon" style="--c: var(--orange)"><i class="ph-fill ph-coins"></i></span>
+                    <span class="row-label">Sueldo por día</span>
+                    <span class="row-value">${this.plata(t.sueldo)}</span>
+                </div>
+            </div>
+            <p class="group-footnote">Apágalo cuando deje de trabajar contigo: no aparecerá al pasar lista, pero su historial se conserva.</p>
+            <div class="group">
+                <button type="button" class="row row-btn" onclick="app.verCalendarioDe('${esc(t.id)}')">
+                    <span class="row-icon" style="--c: var(--red)"><i class="ph-fill ph-calendar-dots"></i></span>
+                    <span class="row-label">Ver calendario</span><i class="ph ph-caret-right row-chevron"></i>
+                </button>
+                <button type="button" class="row row-btn" onclick="app.compartirDe('${esc(t.id)}')">
+                    <span class="row-icon" style="--c: var(--green)"><i class="ph-fill ph-share-fat"></i></span>
+                    <span class="row-label">Compartir resumen</span><i class="ph ph-caret-right row-chevron"></i>
+                </button>
+                <button type="button" class="row row-btn" onclick="app.cerrarModal('modal-persona'); app.abrirModal('modal-trabajador', '${esc(t.id)}')">
+                    <span class="row-icon" style="--c: var(--gray)"><i class="ph-fill ph-pencil-simple"></i></span>
+                    <span class="row-label">Editar datos</span><i class="ph ph-caret-right row-chevron"></i>
+                </button>
+            </div>`;
+        this.abrirModal('modal-persona');
+    },
+
+    cambiarActivo: function(id, valor) {
+        const t = state.trabajadores.find(x => x.id === id);
+        if (!t) return;
+        if (valor) delete t.activo; else t.activo = false; // campo opcional: ausente = activo
+        this.guardarDatos('trabajadores', state.trabajadores);
+        this.renderTrabajadores();
+        this.updateSelects();
+        this.renderCalendario();
+        if (document.getElementById('modal-persona').classList.contains('active')) this.abrirPersona(id);
+        this.toast(valor ? `${this.primerNombre(t.nombre)} está activo` : `${this.primerNombre(t.nombre)} quedó apagado`);
+    },
+
+    verCalendarioDe: function(id) {
+        document.querySelectorAll('.modal-overlay.active').forEach(m => m.classList.remove('active'));
+        this.irA('asistencia');
+        this.seleccionarTrabajador(id);
+    },
+    compartirDe: function(id) {
+        this.seleccionarTrabajador(id);
+        this.compartirResumen();
+    },
+    seleccionarTrabajador: function(id) {
+        const sel = document.getElementById('select-trabajador-asistencia');
+        if (!sel) return;
+        if (!Array.from(sel.options).some(o => o.value === id)) this.updateSelects();
+        sel.value = id;
+        this.cambiarTrabajadorAsistencia();
+    },
+
+    // Formatea RUT chileno mientras se escribe: 12.345.678-9
+    formatearRutInput: function(inp) {
+        let v = inp.value.replace(/[^0-9kK]/g, '').toUpperCase();
+        if (v.length > 9) v = v.slice(0, 9);
+        if (v.length < 2) { inp.value = v; return; }
+        const cuerpo = v.slice(0, -1).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+        inp.value = cuerpo + '-' + v.slice(-1);
+    },
+
+    prepararFormTrabajador: function(editando) {
+        const oficiosBase = ['Maestro', 'Ayudante', 'Jornal', 'Carpintero', 'Albañil', 'Enfierrador', 'Electricista', 'Gasfíter', 'Soldador', 'Pintor', 'Operador', 'Jefe de obra'];
+        const usados = Array.from(new Set(state.trabajadores.map(t => (t.especialidad || '').trim()).filter(Boolean)));
+        const oficios = Array.from(new Set(usados.concat(oficiosBase))).slice(0, 12);
+        const chipsO = document.getElementById('chips-oficio');
+        chipsO.innerHTML = oficios.map(o => `<button type="button" class="mini-chip" data-v="${esc(o)}">${esc(o)}</button>`).join('');
+        chipsO.querySelectorAll('button').forEach(b => b.onclick = () => {
+            document.getElementById('trabajador-especialidad').value = b.dataset.v;
+            chipsO.querySelectorAll('button').forEach(x => x.classList.toggle('activo', x === b));
+        });
+        document.getElementById('lista-oficios').innerHTML = oficios.map(o => `<option value="${esc(o)}">`).join('');
+
+        const sueldos = Array.from(new Set(state.trabajadores.map(t => t.sueldo).filter(Boolean).concat([25000, 30000, 35000, 40000, 45000, 50000]))).sort((a, b) => a - b).slice(0, 8);
+        const chipsS = document.getElementById('chips-sueldo');
+        chipsS.innerHTML = sueldos.map(s => `<button type="button" class="mini-chip" data-v="${s}">${this.plata(s)}</button>`).join('');
+        chipsS.querySelectorAll('button').forEach(b => b.onclick = () => {
+            document.getElementById('trabajador-sueldo').value = b.dataset.v;
+            chipsS.querySelectorAll('button').forEach(x => x.classList.toggle('activo', x === b));
+        });
+        const esp = document.getElementById('trabajador-especialidad').value;
+        const sue = document.getElementById('trabajador-sueldo').value;
+        chipsO.querySelectorAll('button').forEach(x => x.classList.toggle('activo', x.dataset.v === esp));
+        chipsS.querySelectorAll('button').forEach(x => x.classList.toggle('activo', x.dataset.v === String(sue)));
+
+        document.getElementById('btn-guardar-otro').style.display = editando ? 'none' : '';
+        document.getElementById('btn-eliminar-trabajador').style.display = editando ? '' : 'none';
+    },
+
+    guardarTrabajadorYOtro: function() {
+        this._agregarOtro = true;
+        const form = document.getElementById('form-trabajador');
+        if (form.requestSubmit) form.requestSubmit(); else form.dispatchEvent(new Event('submit', { cancelable: true }));
+        setTimeout(() => { this._agregarOtro = false; }, 0);
+    },
+
+    // ---------- Faenas ----------
+    renderObras: function() {
+        const cont = document.getElementById('lista-faenas');
+        if (!cont) return;
+        const mesKey = state.currentMesAsistencia.format('YYYY-MM');
+        const lista = state.obras.slice().sort((a, b) => (a.estado === 'Activa' ? 0 : 1) - (b.estado === 'Activa' ? 0 : 1));
+        cont.innerHTML = lista.map(o => {
+            const s = this.statsObra(o.id, mesKey);
+            const activa = o.estado === 'Activa';
+            return `<button type="button" class="faena-card ${activa ? '' : 'terminada'}" style="--obra-color:${this.colorObra(o.id)}" onclick="app.abrirFaena('${esc(o.id)}')">
+                <div class="fc-top">
+                    <span class="fc-icono"><i class="ph-fill ph-hard-hat"></i></span>
+                    <div style="min-width:0">
+                        <div class="fc-nombre">${esc(o.nombre)}</div>
+                        <div class="fc-dir">${esc(o.direccion || 'Sin dirección')}</div>
+                    </div>
+                    <span class="estado-badge ${activa ? 'activa' : 'terminada'}">${activa ? 'Activa' : 'Terminada'}</span>
+                </div>
+                <div class="fc-stats">
+                    <div class="fc-stat"><b>${s.dias}</b><span>jornadas</span></div>
+                    <div class="fc-stat"><b>${Object.keys(s.personas).length}</b><span>personas</span></div>
+                    <div class="fc-stat"><b>${this.plataCorta(s.costo)}</b><span>mano de obra</span></div>
+                </div>
+            </button>`;
+        }).join('') + `<button type="button" class="faena-card fc-add" onclick="app.abrirModal('modal-obra')"><i class="ph-bold ph-plus-circle" style="font-size:24px"></i> Nueva faena</button>`;
+    },
+
+    abrirFaena: function(id) {
+        const o = state.obras.find(x => x.id === id);
+        if (!o) return;
+        const mesKey = state.currentMesAsistencia.format('YYYY-MM');
+        const s = this.statsObra(id, mesKey);
+        const personas = Object.keys(s.personas).map(tId => ({ t: state.trabajadores.find(x => x.id === tId), n: s.personas[tId] }))
+            .filter(x => x.t).sort((a, b) => b.n - a.n);
+        document.getElementById('faena-detalle').innerHTML = `
+            <div class="ficha-hero" style="--obra-color:${this.colorObra(o.id)}">
+                <div class="ficha-icono"><i class="ph-fill ph-hard-hat"></i></div>
+                <h3>${esc(o.nombre)}</h3>
+                <p>${esc(o.direccion || 'Sin dirección')}</p>
+            </div>
+            <p class="group-caption">${state.currentMesAsistencia.format('MMMM YYYY')}</p>
+            <div class="tiles">
+                <div class="tile"><b>${s.dias}</b><span>jornadas</span></div>
+                <div class="tile"><b>${personas.length}</b><span>personas</span></div>
+                <div class="tile verde"><b>${this.plataCorta(s.costo)}</b><span>mano de obra</span></div>
+            </div>
+            <div class="group">
+                <label class="row">
+                    <span class="row-icon" style="--c: var(--green)"><i class="ph-fill ph-power"></i></span>
+                    <span class="row-label">Faena activa</span>
+                    <input type="checkbox" class="switch" id="faena-activa" ${o.estado === 'Activa' ? 'checked' : ''} onchange="app.cambiarEstadoObra('${esc(o.id)}', this.checked)">
+                </label>
+            </div>
+            ${personas.length ? `<p class="group-caption">Quiénes trabajaron</p><div class="group">${personas.map(x => `
+                <button type="button" class="persona-row tap" onclick="app.cerrarModal('modal-faena'); app.abrirPersona('${esc(x.t.id)}')">
+                    ${this.avatarHTML(x.t)}
+                    <span class="persona-info"><span class="persona-nombre" style="display:block">${esc(x.t.nombre)}</span><span class="persona-sub" style="display:block">${esc(x.t.especialidad || '')}</span></span>
+                    <span class="persona-dias">${x.n} d</span>
+                </button>`).join('')}</div>` : `<p class="sheet-lead" style="text-align:center">Nadie ha trabajado aquí este mes.</p>`}
+            <div class="group">
+                <button type="button" class="row row-btn" onclick="app.cerrarModal('modal-faena'); app.abrirModal('modal-obra', '${esc(o.id)}')">
+                    <span class="row-icon" style="--c: var(--gray)"><i class="ph-fill ph-pencil-simple"></i></span>
+                    <span class="row-label">Editar faena</span><i class="ph ph-caret-right row-chevron"></i>
+                </button>
+            </div>`;
+        this.abrirModal('modal-faena');
+    },
+
+    cambiarEstadoObra: function(id, activa) {
+        const o = state.obras.find(x => x.id === id);
+        if (!o) return;
+        o.estado = activa ? 'Activa' : 'Terminada';
+        this.guardarDatos('obras', state.obras);
+        this.renderObras();
+        this.updateSelects();
+        this.updateDashboard();
+        this.renderCalendario();
+        this.toast(activa ? `${o.nombre}: activa` : `${o.nombre}: terminada`);
+    },
+
+    // ---------- Tira de trabajadores (Asistencia) ----------
+    renderStrip: function() {
+        const cont = document.getElementById('strip-trabajadores');
+        if (!cont) return;
+        const sel = document.getElementById('select-trabajador-asistencia').value;
+        let lista = this.trabajadoresActivos();
+        const actual = state.trabajadores.find(t => t.id === sel);
+        if (actual && !this.estaActivo(actual)) lista = [actual].concat(lista);
+        if (!lista.length) {
+            cont.innerHTML = `<div class="strip-vacio">Agrega trabajadores en la pestaña Equipo.</div>`;
+            return;
+        }
+        cont.innerHTML = lista.map(t => `<button type="button" class="strip-item ${t.id === sel ? 'activo' : ''}" data-id="${esc(t.id)}">
+            ${this.avatarHTML(t)}<span>${esc(this.primerNombre(t.nombre))}</span></button>`).join('');
+        cont.querySelectorAll('.strip-item').forEach(b => b.onclick = () => this.seleccionarTrabajador(b.dataset.id));
+        const act = cont.querySelector('.strip-item.activo');
+        if (act && act.scrollIntoView) {
+            const r = act.getBoundingClientRect(), rc = cont.getBoundingClientRect();
+            if (r.left < rc.left || r.right > rc.right) cont.scrollLeft += (r.left - rc.left) - rc.width / 2 + r.width / 2;
+        }
+    },
+
+    // ---------- Hoja de acciones ----------
+    abrirAcciones: function(titulo, opciones, alElegir) {
+        const cont = document.getElementById('acciones-lista');
+        cont.innerHTML = (titulo ? `<div class="action-title">${esc(titulo)}</div>` : '') + opciones.map((op, i) =>
+            `<button type="button" data-i="${i}" class="${op.seleccionada ? 'seleccionada' : ''} ${op.destructiva ? 'destructiva' : ''}" ${op.color ? `style="--obra-color:${op.color}"` : ''}>
+                ${op.color ? '<i class="wf-dot"></i>' : ''}${esc(op.label)}${op.seleccionada ? ' <i class="ph-bold ph-check"></i>' : ''}</button>`).join('');
+        cont.querySelectorAll('button').forEach(b => b.onclick = () => {
+            this.cerrarModal('modal-acciones');
+            alElegir(opciones[parseInt(b.dataset.i)].valor);
+        });
+        document.getElementById('modal-acciones').classList.add('active');
+    },
+
+    // ---------- Pasar lista ----------
+    abrirPasarLista: function(fecha) {
+        if (!this.obrasActivas().length) {
+            this.toast('Primero crea una faena activa.');
+            this.irA('obras');
+            return;
+        }
+        if (!this.trabajadoresActivos().length) {
+            this.toast('Primero agrega trabajadores.');
+            this.irA('trabajadores');
+            return;
+        }
+        document.getElementById('lista-buscar').value = '';
+        this.cambiarFechaLista(fecha || dayjs().format('YYYY-MM-DD'), true);
+        this.abrirModal('modal-lista');
+    },
+
+    listaDirty: function() {
+        if (!listaEstado) return false;
+        return Object.keys(listaEstado.marcas).some(id => (listaEstado.marcas[id] || null) !== (listaEstado.original[id] || null));
+    },
+
+    cambiarFechaLista: function(fecha, forzar) {
+        if (!fecha) return;
+        if (!forzar && this.listaDirty() && !confirm('Tienes cambios sin guardar en este día. ¿Descartarlos?')) {
+            this.marcarSegmentoFecha();
+            return;
+        }
+        const activas = this.obrasActivas();
+        const original = {};
+        const visibles = this.personasLista(fecha);
+        visibles.forEach(t => { original[t.id] = this.obraDe(t.id, fecha); });
+
+        // Faena por defecto: la más usada ese día; si no, la última elegida; si no, la primera activa
+        const cuenta = {};
+        Object.values(original).forEach(o => { if (o && activas.some(a => a.id === o)) cuenta[o] = (cuenta[o] || 0) + 1; });
+        let def = Object.keys(cuenta).sort((a, b) => cuenta[b] - cuenta[a])[0];
+        if (!def) {
+            let ultima = '';
+            try { ultima = localStorage.getItem('ui_ultima_faena') || ''; } catch (e) {}
+            def = activas.some(a => a.id === ultima) ? ultima : activas[0].id;
+        }
+        listaEstado = { fecha, faena: def, original, marcas: Object.assign({}, original) };
+        this.marcarSegmentoFecha();
+        this.renderPasarLista();
+    },
+
+    marcarSegmentoFecha: function() {
+        if (!listaEstado) return;
+        const f = listaEstado.fecha;
+        const hoy = dayjs().format('YYYY-MM-DD'), ayer = dayjs().subtract(1, 'day').format('YYYY-MM-DD');
+        const clave = f === hoy ? '0' : (f === ayer ? '-1' : 'otro');
+        document.querySelectorAll('#seg-lista-dia button').forEach(b => b.classList.toggle('activo', b.dataset.dia === clave));
+        const fer = feriadoDe(f);
+        document.getElementById('lista-fecha-texto').innerHTML = `<b>${dayjs(f).format('dddd D [de] MMMM YYYY')}</b>${fer ? ` · <span style="color:var(--red)">${esc(fer)}</span>` : (dayjs(f).day() === 0 ? ' · <span style="color:var(--red)">domingo</span>' : '')}`;
+    },
+
+    // Trabajadores que aparecen en la lista: activos + los apagados que ya tienen registro ese día
+    personasLista: function(fecha) {
+        const act = this.trabajadoresActivos();
+        const extra = state.trabajadores.filter(t => !this.estaActivo(t) && this.obraDe(t.id, fecha));
+        return act.concat(extra);
+    },
+
+    renderPasarLista: function() {
+        if (!listaEstado) return;
+        const L = listaEstado;
+        const activas = this.obrasActivas();
+
+        const chips = document.getElementById('lista-faenas-chips');
+        chips.innerHTML = activas.map(o => `<button type="button" class="chip-faena ${o.id === L.faena ? 'activo' : ''}" data-id="${esc(o.id)}" style="--obra-color:${this.colorObra(o.id)}"><i class="wf-dot"></i><span>${esc(o.nombre)}</span></button>`).join('');
+        chips.querySelectorAll('.chip-faena').forEach(b => b.onclick = () => this.elegirFaenaLista(b.dataset.id));
+
+        const personas = this.personasLista(L.fecha);
+        document.getElementById('lista-buscar-wrap').style.display = personas.length > 8 ? '' : 'none';
+        const q = (document.getElementById('lista-buscar').value || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
+        const visibles = q ? personas.filter(t => (t.nombre || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').includes(q)) : personas;
+
+        const cont = document.getElementById('lista-personas');
+        cont.innerHTML = visibles.map(t => {
+            const o = L.marcas[t.id];
+            const obra = o ? state.obras.find(x => x.id === o) : null;
+            return `<div class="persona-row ${o ? 'marcado' : ''}" data-id="${esc(t.id)}" role="checkbox" aria-checked="${o ? 'true' : 'false'}" tabindex="0">
+                ${this.avatarHTML(t)}
+                <span class="persona-info">
+                    <span class="persona-nombre" style="display:block">${esc(t.nombre)}</span>
+                    <span class="persona-sub persona-oficio">${esc(t.especialidad || '')}</span>
+                    <button type="button" class="faena-tag" data-tag="${esc(t.id)}" style="--obra-color:${o ? this.colorObra(o) : 'var(--gray)'}"><i class="wf-dot"></i>${obra ? esc(obra.nombre) : (o ? 'Faena eliminada' : '')}<i class="ph-bold ph-caret-down"></i></button>
+                </span>
+                <span class="check-circle"><i class="ph-bold ph-check"></i></span>
+            </div>`;
+        }).join('') || `<div class="empty-state">Sin resultados.</div>`;
+
+        cont.querySelectorAll('.persona-row').forEach(row => {
+            row.onclick = (e) => {
+                if (e.target.closest('.faena-tag')) return;
+                this.toggleLista(row.dataset.id);
+            };
+            row.onkeydown = (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); this.toggleLista(row.dataset.id); } };
+        });
+        cont.querySelectorAll('.faena-tag').forEach(b => b.onclick = (e) => {
+            e.stopPropagation();
+            this.elegirFaenaPersona(b.dataset.tag);
+        });
+        this.actualizarContadorLista();
+    },
+
+    actualizarContadorLista: function() {
+        const n = Object.values(listaEstado.marcas).filter(Boolean).length;
+        const total = this.personasLista(listaEstado.fecha).length;
+        const dirty = this.listaDirty();
+        const btn = document.getElementById('lista-guardar-grande');
+        btn.innerHTML = `<i class="ph-bold ph-check"></i> Guardar · ${n} de ${total} ${n === 1 ? 'presente' : 'presentes'}`;
+        btn.style.opacity = dirty ? '1' : '0.55';
+    },
+
+    toggleLista: function(id) {
+        const L = listaEstado;
+        L.marcas[id] = L.marcas[id] ? null : L.faena;
+        if (navigator.vibrate) { try { navigator.vibrate(8); } catch (e) {} }
+        const row = document.querySelector(`#lista-personas .persona-row[data-id="${id}"]`);
+        if (row) {
+            const o = L.marcas[id];
+            row.classList.toggle('marcado', !!o);
+            row.setAttribute('aria-checked', o ? 'true' : 'false');
+            const tag = row.querySelector('.faena-tag');
+            const obra = o ? state.obras.find(x => x.id === o) : null;
+            tag.style.setProperty('--obra-color', o ? this.colorObra(o) : 'var(--gray)');
+            tag.innerHTML = `<i class="wf-dot"></i>${obra ? esc(obra.nombre) : ''}<i class="ph-bold ph-caret-down"></i>`;
+        }
+        this.actualizarContadorLista();
+    },
+
+    elegirFaenaLista: function(id) {
+        const L = listaEstado;
+        const anterior = L.faena;
+        L.faena = id;
+        try { localStorage.setItem('ui_ultima_faena', id); } catch (e) {}
+        // Los marcados con la faena anterior (y que no se cambiaron a mano) se mueven a la nueva
+        Object.keys(L.marcas).forEach(t => {
+            if (L.marcas[t] === anterior && L.original[t] !== anterior) L.marcas[t] = id;
+        });
+        this.renderPasarLista();
+    },
+
+    elegirFaenaPersona: function(tId) {
+        const L = listaEstado;
+        const t = state.trabajadores.find(x => x.id === tId);
+        const opciones = this.obrasActivas().map(o => ({ label: o.nombre, valor: o.id, color: this.colorObra(o.id), seleccionada: L.marcas[tId] === o.id }));
+        if (L.marcas[tId]) opciones.push({ label: 'No trabajó', valor: null, destructiva: true });
+        this.abrirAcciones(t ? `¿Dónde trabajó ${this.primerNombre(t.nombre)}?` : '', opciones, (valor) => {
+            L.marcas[tId] = valor;
+            this.renderPasarLista();
+        });
+    },
+
+    listaMarcarTodos: function(valor) {
+        const L = listaEstado;
+        this.personasLista(L.fecha).forEach(t => {
+            if (valor) { if (!L.marcas[t.id] && this.estaActivo(t)) L.marcas[t.id] = L.faena; }
+            else L.marcas[t.id] = null;
+        });
+        this.renderPasarLista();
+    },
+
+    // Copia la asistencia del último día anterior que tenga registros (hasta 14 días atrás)
+    listaCopiarAnterior: function() {
+        const L = listaEstado;
+        const personas = this.personasLista(L.fecha);
+        let d = dayjs(L.fecha);
+        for (let i = 0; i < 14; i++) {
+            d = d.subtract(1, 'day');
+            const f = d.format('YYYY-MM-DD');
+            const marcas = {};
+            let n = 0;
+            personas.forEach(t => { const o = this.obraDe(t.id, f); if (o) { marcas[t.id] = o; n++; } });
+            if (n) {
+                personas.forEach(t => { L.marcas[t.id] = marcas[t.id] || null; });
+                this.renderPasarLista();
+                this.toast(`Copiado del ${d.format('dddd D')}: ${n} ${n === 1 ? 'persona' : 'personas'}`);
+                return;
+            }
+        }
+        this.toast('No hay registros en los 14 días anteriores.');
+    },
+
+    guardarPasarLista: function() {
+        const L = listaEstado;
+        if (!L) return;
+        if (db && !cloudReady && Date.now() - inicioApp < 5000) {
+            this.toast('Sincronizando datos… intenta de nuevo en un segundo.');
+            return;
+        }
+        const f = L.fecha, mk = f.slice(0, 7);
+        const cambios = [], previo = [];
+        Object.keys(L.marcas).forEach(tId => {
+            const nuevo = L.marcas[tId] || null;
+            const antes = this.obraDe(tId, f);
+            if (nuevo === antes) return;
+            if (nuevo) {
+                if (!state.asistencia[mk]) state.asistencia[mk] = {};
+                if (!state.asistencia[mk][tId]) state.asistencia[mk][tId] = {};
+                state.asistencia[mk][tId][f] = nuevo;
+            } else if (state.asistencia[mk] && state.asistencia[mk][tId]) {
+                delete state.asistencia[mk][tId][f];
+            }
+            cambios.push(['asistencia', mk, tId, f, nuevo]);
+            previo.push(['asistencia', mk, tId, f, antes]);
+        });
+        this.cerrarModal('modal-lista');
+        if (!cambios.length) { this.toast('Sin cambios.'); return; }
+        this.guardarCambios(cambios);
+        this.renderCalendario();
+        this.renderTrabajadores();
+        this.renderObras();
+        const n = Object.values(L.marcas).filter(Boolean).length;
+        this.toast(`Lista guardada: ${n} ${n === 1 ? 'presente' : 'presentes'} el ${dayjs(f).format('D MMM')}`, () => {
+            previo.forEach(([, m, tId, fecha, antes]) => {
+                if (antes) {
+                    if (!state.asistencia[m]) state.asistencia[m] = {};
+                    if (!state.asistencia[m][tId]) state.asistencia[m][tId] = {};
+                    state.asistencia[m][tId][fecha] = antes;
+                } else if (state.asistencia[m] && state.asistencia[m][tId]) {
+                    delete state.asistencia[m][tId][fecha];
+                }
+            });
+            this.guardarCambios(previo);
+            this.renderCalendario();
+            this.renderTrabajadores();
+            this.renderObras();
+            this.toast('Lista deshecha.');
+        });
+    },
+
     // --- Asistencia Masiva ---
     abrirModalAsistenciaMasiva: function() {
         const selectObra = document.getElementById('select-obra-masiva');
-        selectObra.innerHTML = '<option value="">Seleccione una obra...</option>';
+        selectObra.innerHTML = '<option value="">Seleccione una faena...</option>';
         state.obras.filter(o => o.estado === 'Activa').forEach(o => {
             const opt = document.createElement('option');
             opt.value = o.id;
@@ -2150,10 +2888,11 @@ const app = {
         const listaCont = document.getElementById('lista-trabajadores-masiva');
         listaCont.innerHTML = '';
 
-        if (state.trabajadores.length === 0) {
-            listaCont.innerHTML = '<p style="color:var(--text-muted); font-size:0.9rem;">No hay trabajadores registrados.</p>';
+        const activosMasivo = this.trabajadoresActivos();
+        if (activosMasivo.length === 0) {
+            listaCont.innerHTML = '<p class="empty-state">No hay trabajadores activos.</p>';
         } else {
-            state.trabajadores.forEach(t => {
+            activosMasivo.forEach(t => {
                 const label = document.createElement('label');
                 label.className = 'checkbox-item';
                 label.innerHTML = `
@@ -2241,7 +2980,7 @@ const app = {
             return;
         }
         if (!obraId) {
-            alert('Por favor selecciona una obra.');
+            alert('Por favor selecciona una faena.');
             return;
         }
         const checkboxes = document.querySelectorAll('.chk-trabajador-masiva:checked');

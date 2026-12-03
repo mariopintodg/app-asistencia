@@ -1,9 +1,9 @@
-const CACHE_NAME = 'asistencia-app-v63';
+const CACHE_NAME = 'asistencia-app-v64';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
-  './styles.css?v=37',
-  './app.js?v=41',
+  './styles.css?v=38',
+  './app.js?v=42',
   './manifest.json',
   './icon.svg',
   './logo-empresa.png',

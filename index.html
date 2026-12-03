@@ -3,15 +3,22 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-    <meta name="theme-color" content="#11131A">
+    <meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
     <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="Asistencia">
     <link rel="manifest" href="manifest.json">
     <link rel="icon" type="image/svg+xml" href="icon.svg">
+    <link rel="apple-touch-icon" href="logo-empresa.png">
     <title>Asistencia de Obras</title>
-    <link rel="stylesheet" href="styles.css?v=37">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-    <!-- Iconos Phosphor Icons -->
+    <script>
+        // Apariencia antes de pintar (evita parpadeo): auto / claro / oscuro
+        (function () { try { var t = localStorage.getItem('ui_tema'); if (t === 'claro' || t === 'oscuro') document.documentElement.setAttribute('data-tema', t); } catch (e) {} })();
+    </script>
+    <link rel="stylesheet" href="styles.css?v=38">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
     <script src="https://cdn.jsdelivr.net/npm/dayjs@1/dayjs.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js" integrity="sha512-GsLlZN/3F2ErC5ifS5QtgpiJtWd43JWSuIgh7mbzZ8zBps+dvLusV+eNQATqgA/HdeKFVgA5v3S/cIrLF7QnIg==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
@@ -20,213 +27,171 @@
 </head>
 <body>
     <div class="app-container">
-        <!-- Botón Hamburguesa Móvil -->
-        <button class="mobile-menu-btn" id="mobile-menu-btn" onclick="document.getElementById('sidebar').classList.toggle('sidebar-open');">
-            <i class="ph ph-list"></i>
-        </button>
-
-        <!-- Sidebar -->
+        <!-- Barra lateral (iPad/PC) que en el celular se transforma en barra de pestañas inferior -->
         <nav class="sidebar" id="sidebar">
             <div class="sidebar-header">
-                <div class="logo">
-                    <img src="logo-empresa.png" alt="MYP Construcciones" class="company-logo">
-                </div>
+                <img src="logo-empresa.png" alt="MYP Construcciones" class="company-logo">
             </div>
             <ul class="nav-menu">
                 <li class="nav-item active" data-target="dashboard">
-                    <i class="ph ph-squares-four"></i>
-                    <span>Dashboard</span>
-                </li>
-                <li class="nav-item" data-target="trabajadores">
-                    <i class="ph ph-users"></i>
-                    <span>Trabajadores</span>
-                </li>
-                <li class="nav-item" data-target="obras">
-                    <i class="ph ph-buildings"></i>
-                    <span>Obras</span>
+                    <i class="ph ph-house off"></i><i class="ph-fill ph-house on"></i><span>Inicio</span>
                 </li>
                 <li class="nav-item" data-target="asistencia">
-                    <i class="ph ph-calendar-check"></i>
-                    <span>Asistencia</span>
+                    <i class="ph ph-calendar-check off"></i><i class="ph-fill ph-calendar-check on"></i><span>Asistencia</span>
+                </li>
+                <li class="nav-item" data-target="trabajadores">
+                    <i class="ph ph-users-three off"></i><i class="ph-fill ph-users-three on"></i><span>Equipo</span>
+                </li>
+                <li class="nav-item" data-target="obras">
+                    <i class="ph ph-hard-hat off"></i><i class="ph-fill ph-hard-hat on"></i><span>Faenas</span>
                 </li>
                 <li class="nav-item" data-target="view-reportes">
-                    <i class="ph ph-file-pdf"></i>
-                    <span>Reportes</span>
+                    <i class="ph ph-chart-bar off"></i><i class="ph-fill ph-chart-bar on"></i><span>Reportes</span>
                 </li>
             </ul>
-            <div class="scroll-indicator">
-                <i class="ph ph-caret-down"></i>
-            </div>
+            <button type="button" class="sidebar-cta" onclick="app.abrirPasarLista()">
+                <i class="ph-bold ph-check-circle"></i> Pasar lista
+            </button>
         </nav>
 
-        <!-- Main Content Area -->
         <main class="main-content">
-            <!-- Dashboard View -->
+            <!-- ============ INICIO ============ -->
             <section id="dashboard" class="view-section active">
-                <header class="view-header">
-                    <div class="mobile-logo-header">
-                        <img src="logo-empresa.png" alt="MYP Construcciones">
+                <header class="nav-large">
+                    <div class="nav-top">
+                        <img src="logo-empresa.png" alt="MYP" class="nav-logo">
+                        <div class="nav-actions">
+                            <button type="button" class="nav-icon-btn" title="Cambiar mes" onclick="app.cambiarMesAsistencia(-1)"><i class="ph-bold ph-caret-left"></i></button>
+                            <button type="button" class="nav-pill" onclick="app.irMesActual()" id="current-month-dashboard">Mes</button>
+                            <button type="button" class="nav-icon-btn" title="Cambiar mes" onclick="app.cambiarMesAsistencia(1)"><i class="ph-bold ph-caret-right"></i></button>
+                        </div>
                     </div>
-                    <h1>Resumen del Mes</h1>
-                    <p class="subtitle" id="current-month-dashboard">Agosto 2026</p>
+                    <p class="nav-eyebrow" id="inicio-fecha">Hoy</p>
+                    <h1 id="inicio-saludo">Inicio</h1>
                 </header>
-                <div class="stats-grid">
-                    <div class="stat-card">
-                        <div class="stat-icon"><i class="ph ph-users"></i></div>
-                        <div class="stat-info">
-                            <h3>Trabajadores Activos</h3>
-                            <p class="stat-value" id="stat-trabajadores">0</p>
+
+                <div class="widgets" id="widgets"><!-- Generado por JS --></div>
+
+                <h2 class="section-title">Ajustes</h2>
+                <div class="group">
+                    <div class="row">
+                        <span class="row-icon" style="--c: var(--indigo)"><i class="ph-fill ph-circle-half"></i></span>
+                        <span class="row-label">Apariencia</span>
+                        <div class="segmented segmented-sm" id="seg-tema">
+                            <button type="button" data-tema="auto">Auto</button>
+                            <button type="button" data-tema="claro">Claro</button>
+                            <button type="button" data-tema="oscuro">Oscuro</button>
                         </div>
                     </div>
-                    <div class="stat-card">
-                        <div class="stat-icon"><i class="ph ph-buildings"></i></div>
-                        <div class="stat-info">
-                            <h3>Obras Activas</h3>
-                            <p class="stat-value" id="stat-obras">0</p>
-                        </div>
+                    <button type="button" class="row row-btn" onclick="app.descargarRespaldo()">
+                        <span class="row-icon" style="--c: var(--green)"><i class="ph-fill ph-download-simple"></i></span>
+                        <span class="row-label">Descargar respaldo</span>
+                        <i class="ph ph-caret-right row-chevron"></i>
+                    </button>
+                    <div class="row">
+                        <span class="row-icon" style="--c: var(--gray)"><i class="ph-fill ph-info"></i></span>
+                        <span class="row-label">Versión</span>
+                        <span class="row-value" id="app-version"></span>
                     </div>
-                    <div class="stat-card highlight">
-                        <div class="stat-icon"><i class="ph ph-money"></i></div>
-                        <div class="stat-info">
-                            <h3>Total Estimado a Pagar</h3>
-                            <p class="stat-value" id="stat-total-pago">$0</p>
-                        </div>
-                    </div>
-                </div>
-                
-                <div class="dashboard-obras-cost mt-4">
-                    <h3 style="margin-bottom: 15px; font-size: 1.1rem; color: var(--text-light);">Mano de Obra por Partida</h3>
-                    <ul id="lista-costos-obra" class="costos-list">
-                        <!-- Generado por JS -->
-                    </ul>
-                </div>
-                <div class="pie-dashboard">
-                    <button type="button" class="mini-chip" onclick="app.descargarRespaldo()"><i class="ph ph-download-simple"></i> Descargar respaldo</button>
-                    <span>Versión <b id="app-version"></b></span>
                 </div>
             </section>
 
-            <!-- Trabajadores View -->
+            <!-- ============ EQUIPO ============ -->
             <section id="trabajadores" class="view-section">
-                <header class="view-header flex-between">
-                    <div>
-                        <h1>Trabajadores</h1>
-                        <p class="subtitle">Gestiona el personal y sus sueldos base</p>
+                <header class="nav-large">
+                    <div class="nav-top">
+                        <span></span>
+                        <div class="nav-actions">
+                            <button type="button" class="nav-icon-btn tint" title="Nuevo trabajador" onclick="app.abrirModal('modal-trabajador')"><i class="ph-bold ph-plus"></i></button>
+                        </div>
                     </div>
-                    <button class="btn-primary" onclick="app.abrirModal('modal-trabajador')">
-                        <i class="ph ph-plus"></i> Nuevo Trabajador
-                    </button>
+                    <h1>Equipo</h1>
                 </header>
-                <div class="table-container">
-                    <table class="data-table">
-                        <thead>
-                            <tr>
-                                <th>Nombre Completo</th>
-                                <th>RUT</th>
-                                <th>Especialidad</th>
-                                <th>Sueldo Diario</th>
-                                <th>Acciones</th>
-                            </tr>
-                        </thead>
-                        <tbody id="tabla-trabajadores-body">
-                            <!-- Filas generadas por JS -->
-                        </tbody>
-                    </table>
+                <div class="search-field">
+                    <i class="ph ph-magnifying-glass"></i>
+                    <input type="search" id="buscar-equipo" placeholder="Buscar por nombre, RUT u oficio" oninput="app.renderTrabajadores()">
                 </div>
+                <div class="segmented" id="seg-equipo">
+                    <button type="button" data-filtro="activos" class="activo">Activos</button>
+                    <button type="button" data-filtro="inactivos">Apagados</button>
+                    <button type="button" data-filtro="todos">Todos</button>
+                </div>
+                <div id="lista-equipo"><!-- Generado por JS --></div>
+                <!-- Compatibilidad con código anterior -->
+                <table hidden><tbody id="tabla-trabajadores-body"></tbody></table>
             </section>
 
-            <!-- Obras View -->
+            <!-- ============ FAENAS ============ -->
             <section id="obras" class="view-section">
-                <header class="view-header flex-between">
-                    <div>
-                        <h1>Obras</h1>
-                        <p class="subtitle">Administra tus proyectos actuales</p>
+                <header class="nav-large">
+                    <div class="nav-top">
+                        <span></span>
+                        <div class="nav-actions">
+                            <button type="button" class="nav-icon-btn tint" title="Nueva faena" onclick="app.abrirModal('modal-obra')"><i class="ph-bold ph-plus"></i></button>
+                        </div>
                     </div>
-                    <button class="btn-primary" onclick="app.abrirModal('modal-obra')">
-                        <i class="ph ph-plus"></i> Nueva Obra
-                    </button>
+                    <h1>Faenas</h1>
                 </header>
-                <div class="table-container">
-                    <table class="data-table">
-                        <thead>
-                            <tr>
-                                <th>Nombre de la Obra</th>
-                                <th>Dirección</th>
-                                <th>Estado</th>
-                                <th>Acciones</th>
-                            </tr>
-                        </thead>
-                        <tbody id="tabla-obras-body">
-                            <!-- Filas generadas por JS -->
-                        </tbody>
-                    </table>
-                </div>
+                <p class="section-sub">Obras y partidas donde trabaja el equipo. Los números son del mes seleccionado.</p>
+                <div id="lista-faenas" class="faenas-grid"><!-- Generado por JS --></div>
+                <table hidden><tbody id="tabla-obras-body"></tbody></table>
             </section>
 
-            <!-- Asistencia View -->
+            <!-- ============ ASISTENCIA ============ -->
             <section id="asistencia" class="view-section">
-                <header class="view-header flex-between">
-                    <div>
-                        <h1>Registro de Asistencia</h1>
-                        <p class="subtitle">Marca los días trabajados y las obras</p>
-                    </div>
-                    <div class="month-selector" style="width: 100%;">
-                        <button class="icon-btn" onclick="app.cambiarMesAsistencia(-1)"><i class="ph ph-caret-left"></i></button>
-                        <div class="calendar-top-header-wrapper" style="display: flex; justify-content: space-between; align-items: flex-end; width: 100%; padding: 0 20px;">
-                            <div class="mini-calendar-container" id="mini-calendar-prev"></div>
-                            
-                            <div class="calendar-top-header" onclick="app.irMesActual()" title="Volver al mes actual" style="cursor: pointer;">
-                                <h2 class="cal-year" id="mes-actual-year">2026</h2>
-                                <h3 class="cal-month" id="mes-actual-month">AGOSTO</h3>
-                            </div>
-
-                            <div class="mini-calendar-container" id="mini-calendar-next"></div>
+                <header class="nav-large">
+                    <div class="nav-top">
+                        <span></span>
+                        <div class="nav-actions">
+                            <button type="button" id="btn-share-resumen" class="nav-icon-btn" title="Compartir resumen con el trabajador" style="display: none;" onclick="app.compartirResumen()"><i class="ph-bold ph-share-fat"></i></button>
+                            <button type="button" class="nav-pill" onclick="app.abrirModalAsistenciaMasiva()"><i class="ph-bold ph-users"></i> Masivo</button>
+                            <button type="button" class="nav-pill tint" onclick="app.abrirPasarLista()"><i class="ph-bold ph-check-circle"></i> Lista</button>
                         </div>
-                        <button class="icon-btn" onclick="app.cambiarMesAsistencia(1)"><i class="ph ph-caret-right"></i></button>
                     </div>
+                    <h1>Asistencia</h1>
                 </header>
-                
-                <div class="asistencia-controls">
-                    <div class="input-group selector-trabajador">
-                        <label for="select-trabajador-asistencia">Trabajador</label>
-                        <div class="selector-trabajador-row">
-                            <button type="button" class="icon-btn" title="Trabajador anterior" onclick="app.cambiarTrabajadorRelativo(-1)"><i class="ph ph-caret-left"></i></button>
-                            <select id="select-trabajador-asistencia" onchange="app.cambiarTrabajadorAsistencia()">
-                                <option value="">Seleccione un trabajador...</option>
-                            </select>
-                            <button type="button" class="icon-btn" title="Trabajador siguiente" onclick="app.cambiarTrabajadorRelativo(1)"><i class="ph ph-caret-right"></i></button>
-                        </div>
+
+                <div class="month-selector">
+                    <button class="icon-btn" title="Mes anterior" onclick="app.cambiarMesAsistencia(-1)"><i class="ph-bold ph-caret-left"></i></button>
+                    <div class="mini-calendar-container" id="mini-calendar-prev"></div>
+                    <div class="calendar-top-header" onclick="app.irMesActual()" title="Volver al mes actual">
+                        <h3 class="cal-month" id="mes-actual-month">mes</h3>
+                        <h2 class="cal-year" id="mes-actual-year">2026</h2>
                     </div>
-                    <div class="asistencia-botones">
-                        <button class="btn-primary btn-pill" onclick="app.abrirModalAsistenciaMasiva()">
-                            <i class="ph ph-users"></i> Masivo
-                        </button>
-                        <button id="btn-share-resumen" class="btn-secondary btn-pill" style="display: none;" onclick="app.compartirResumen()">
-                            <i class="ph ph-share-network"></i> Compartir
-                        </button>
+                    <div class="mini-calendar-container" id="mini-calendar-next"></div>
+                    <button class="icon-btn" title="Mes siguiente" onclick="app.cambiarMesAsistencia(1)"><i class="ph-bold ph-caret-right"></i></button>
+                </div>
+
+                <!-- Selector de trabajador: tira de avatares (el select queda oculto como fuente de verdad) -->
+                <div class="strip" id="strip-trabajadores"></div>
+                <div class="selector-oculto">
+                    <button type="button" class="icon-btn" onclick="app.cambiarTrabajadorRelativo(-1)"><i class="ph ph-caret-left"></i></button>
+                    <select id="select-trabajador-asistencia" onchange="app.cambiarTrabajadorAsistencia()">
+                        <option value="">Seleccione un trabajador...</option>
+                    </select>
+                    <button type="button" class="icon-btn" onclick="app.cambiarTrabajadorRelativo(1)"><i class="ph ph-caret-right"></i></button>
+                </div>
+
+                <div class="resumen-asistencia-boxes">
+                    <div class="resumen-box box-azul">
+                        <span>Ganado <b id="dias-trabajados-mes"></b></span>
+                        <span id="pago-acumulado-mes" class="resumen-valor">$0</span>
                     </div>
-                    <div class="resumen-asistencia-boxes">
-                        <div class="resumen-box box-azul">
-                            <span>Por pagar <b id="dias-trabajados-mes"></b></span>
-                            <span id="pago-acumulado-mes" class="resumen-valor">$0</span>
-                        </div>
-                        <div class="resumen-box box-rojo">
-                            <span>Adelantos</span>
-                            <span id="adelanto-mes-texto" class="resumen-valor">-$0</span>
-                        </div>
-                        <div class="resumen-box box-verde">
-                            <span>A pagar fin de mes</span>
-                            <span id="pago-final-mes" class="resumen-valor">$0</span>
-                        </div>
+                    <div class="resumen-box box-rojo">
+                        <span>Adelantos</span>
+                        <span id="adelanto-mes-texto" class="resumen-valor">-$0</span>
+                    </div>
+                    <div class="resumen-box box-verde">
+                        <span>A pagar</span>
+                        <span id="pago-final-mes" class="resumen-valor">$0</span>
                     </div>
                 </div>
 
-                <!-- Ingreso rápido: elegir obra y tocar los días -->
+                <!-- Ingreso rápido: elegir faena y tocar los días -->
                 <div class="pincel-bar" id="pincel-bar">
-                    <div class="pincel-titulo"><i class="ph ph-lightning"></i> Ingreso rápido</div>
                     <div class="pincel-chips" id="pincel-chips"></div>
                     <div class="pincel-acciones" id="pincel-acciones" style="display: none;">
-                        <span>Llenar mes:</span>
+                        <span>Llenar mes</span>
                         <button type="button" class="mini-chip" onclick="app.aplicarMes(5)">Lun a Vie</button>
                         <button type="button" class="mini-chip" onclick="app.aplicarMes(6)">Lun a Sáb</button>
                     </div>
@@ -236,7 +201,7 @@
                 <div class="calendar-container">
                     <div id="nombre-trabajador-calendario"></div>
                     <div class="calendar-header">
-                        <div class="cal-header-cell week-col"><span class="dia-largo">SEMANA</span><span class="dia-corto">S</span></div>
+                        <div class="cal-header-cell week-col"><span class="dia-largo">SEM</span><span class="dia-corto">S</span></div>
                         <div class="cal-header-cell"><span class="dia-largo">Lunes</span><span class="dia-corto">L</span></div>
                         <div class="cal-header-cell"><span class="dia-largo">Martes</span><span class="dia-corto">M</span></div>
                         <div class="cal-header-cell"><span class="dia-largo">Miércoles</span><span class="dia-corto">M</span></div>
@@ -245,252 +210,346 @@
                         <div class="cal-header-cell"><span class="dia-largo">Sábado</span><span class="dia-corto">S</span></div>
                         <div class="cal-header-cell sunday"><span class="dia-largo">Domingo</span><span class="dia-corto">D</span></div>
                     </div>
-                    <div class="calendar-grid" id="calendar-grid">
-                        <!-- Días generados por JS -->
-                    </div>
+                    <div class="calendar-grid" id="calendar-grid"></div>
                 </div>
             </section>
 
-            <!-- Reportes -->
+            <!-- ============ REPORTES ============ -->
             <section id="view-reportes" class="view-section">
-                <header class="view-header section-header">
-                    <div>
-                        <h1>Reportes</h1>
-                        <p class="subtitle">Genera reportes de costos, obras y asistencia de trabajadores</p>
+                <header class="nav-large">
+                    <div class="nav-top">
+                        <span></span>
+                        <div class="nav-actions">
+                            <button type="button" class="nav-pill tint" onclick="app.exportarPDF()"><i class="ph-bold ph-file-pdf"></i> PDF</button>
+                        </div>
                     </div>
-                    <div class="header-actions">
-                        <button class="btn btn-secondary" onclick="app.cambiarMesReporte(-1)"><i class="ph ph-caret-left"></i></button>
-                        <span id="mes-reporte-actual" style="font-weight: 600; min-width: 140px; text-align: center; display: inline-block;">Agosto 2026</span>
-                        <button class="btn btn-secondary" onclick="app.cambiarMesReporte(1)"><i class="ph ph-caret-right"></i></button>
-                        <button class="btn btn-primary" onclick="app.exportarPDF()"><i class="ph ph-download"></i> Exportar a PDF</button>
-                    </div>
+                    <h1>Reportes</h1>
                 </header>
 
-                <div class="report-filters" style="margin-bottom: 25px; display: flex; gap: 15px; align-items: center; flex-wrap: wrap; background: rgba(0,0,0,0.2); padding: 15px; border-radius: var(--radius-md); border: 1px solid rgba(255,255,255,0.05);">
-                    <select id="tipo-reporte" onchange="app.renderReporte()" class="glass-select" style="min-width: 220px;">
-                        <option value="general">📊 Resumen General</option>
-                        <option value="obra">🏗️ Detalle por Obra (Mes)</option>
-                        <option value="trabajador">👷 Detalle por Trabajador</option>
-                        <option value="obra-historico">📈 Histórico de Obra</option>
-                    </select>
-                    
-                    <select id="filtro-reporte-obra" onchange="app.renderReporte()" class="glass-select" style="display: none; min-width: 250px;">
-                        <option value="">Seleccione una Obra...</option>
-                    </select>
-                    
-                    <select id="filtro-reporte-trabajador" onchange="app.renderReporte()" class="glass-select" style="display: none; min-width: 250px;">
-                        <option value="">Seleccione un Trabajador...</option>
-                    </select>
-                    
-                    <div id="filtro-reporte-meses" style="display: none; width: 100%; gap: 10px; flex-wrap: wrap; margin-top: 12px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,0.08); align-items: center;"></div>
+                <div class="month-mini">
+                    <button class="icon-btn" onclick="app.cambiarMesReporte(-1)"><i class="ph-bold ph-caret-left"></i></button>
+                    <span id="mes-reporte-actual">Mes</span>
+                    <button class="icon-btn" onclick="app.cambiarMesReporte(1)"><i class="ph-bold ph-caret-right"></i></button>
                 </div>
 
-                <div class="card" style="padding: 24px; overflow-x: auto;">
-                    <!-- Contenedor que se exportará a PDF -->
+                <div class="group report-filters">
+                    <label class="row">
+                        <span class="row-label">Tipo</span>
+                        <select id="tipo-reporte" onchange="app.renderReporte()" class="row-select">
+                            <option value="general">Resumen general</option>
+                            <option value="obra">Detalle por faena (mes)</option>
+                            <option value="trabajador">Detalle por trabajador</option>
+                            <option value="obra-historico">Histórico de faena</option>
+                        </select>
+                    </label>
+                    <label class="row filtro-row">
+                        <span class="row-label">Faena</span>
+                        <select id="filtro-reporte-obra" onchange="app.renderReporte()" class="row-select" style="display: none;">
+                            <option value="">Seleccione una faena...</option>
+                        </select>
+                    </label>
+                    <label class="row filtro-row">
+                        <span class="row-label">Trabajador</span>
+                        <select id="filtro-reporte-trabajador" onchange="app.renderReporte()" class="row-select" style="display: none;">
+                            <option value="">Seleccione un trabajador...</option>
+                        </select>
+                    </label>
+                    <div id="filtro-reporte-meses" style="display: none;"></div>
+                </div>
+
+                <div class="report-wrap">
                     <div id="reporte-pdf-container" class="report-pdf-layout">
                         <div class="report-header-print">
                             <h2>Resumen de Asistencia y Pagos</h2>
                             <p class="report-company-name">Constructora / Contratista</p>
-                            <p class="report-period" id="report-period-text">Período: Agosto 2026</p>
+                            <p class="report-period" id="report-period-text">Período</p>
                         </div>
-
-                        <div id="report-dynamic-content">
-                            <!-- Contenido dinámico del reporte generado por JS -->
-                        </div>
-
+                        <div id="report-dynamic-content"></div>
                         <div class="report-footer-print mt-5">
                             <div class="signatures">
-                                <div class="signature-box">
-                                    <div class="signature-line"></div>
-                                    <p>Firma Supervisor</p>
-                                </div>
-                                <div class="signature-box">
-                                    <div class="signature-line"></div>
-                                    <p>Firma Administrador</p>
-                                </div>
+                                <div class="signature-box"><div class="signature-line"></div><p>Firma Supervisor</p></div>
+                                <div class="signature-box"><div class="signature-line"></div><p>Firma Administrador</p></div>
                             </div>
                             <p class="print-date" id="report-print-date">Generado el: --</p>
                         </div>
                     </div>
                 </div>
             </section>
-
         </main>
     </div>
 
-    <!-- Modales -->
+    <!-- ================= HOJAS (estilo iOS) ================= -->
+
+    <!-- Pasar lista: asistencia de todo el equipo para un día -->
+    <div class="modal-overlay" id="modal-lista">
+        <div class="modal sheet sheet-tall">
+            <header class="sheet-header">
+                <button type="button" class="sheet-btn" onclick="app.cerrarModal('modal-lista')">Cancelar</button>
+                <h2>Pasar lista</h2>
+                <button type="button" class="sheet-btn sheet-done" id="lista-guardar" onclick="app.guardarPasarLista()">Guardar</button>
+            </header>
+            <div class="sheet-body">
+                <div class="lista-fecha">
+                    <div class="segmented" id="seg-lista-dia">
+                        <button type="button" data-dia="-1">Ayer</button>
+                        <button type="button" data-dia="0">Hoy</button>
+                        <button type="button" data-dia="otro"><i class="ph ph-calendar-blank"></i> Otro día</button>
+                    </div>
+                    <input type="date" id="lista-fecha-input" class="date-hidden" onchange="app.cambiarFechaLista(this.value)">
+                    <p class="lista-fecha-texto" id="lista-fecha-texto"></p>
+                </div>
+
+                <p class="group-caption">¿Dónde trabajaron?</p>
+                <div class="chips-scroll" id="lista-faenas-chips"></div>
+
+                <div class="lista-toolbar">
+                    <button type="button" class="mini-chip" onclick="app.listaMarcarTodos(true)"><i class="ph-bold ph-checks"></i> Todos</button>
+                    <button type="button" class="mini-chip" onclick="app.listaMarcarTodos(false)">Ninguno</button>
+                    <button type="button" class="mini-chip" id="lista-copiar" onclick="app.listaCopiarAnterior()"><i class="ph-bold ph-copy"></i> Como el día anterior</button>
+                </div>
+
+                <div class="search-field search-sm" id="lista-buscar-wrap">
+                    <i class="ph ph-magnifying-glass"></i>
+                    <input type="search" id="lista-buscar" placeholder="Buscar trabajador" oninput="app.renderPasarLista()">
+                </div>
+
+                <div class="group" id="lista-personas"></div>
+                <p class="group-footnote">Toca a una persona para marcarla. Toca la etiqueta de faena para cambiar dónde trabajó.</p>
+            </div>
+            <footer class="sheet-footer">
+                <button type="button" class="btn-primary btn-block" onclick="app.guardarPasarLista()" id="lista-guardar-grande">Guardar</button>
+            </footer>
+        </div>
+    </div>
+
+    <!-- Ficha de trabajador -->
+    <div class="modal-overlay" id="modal-persona">
+        <div class="modal sheet">
+            <header class="sheet-header">
+                <span></span>
+                <h2>Trabajador</h2>
+                <button type="button" class="sheet-btn sheet-done" onclick="app.cerrarModal('modal-persona')">Listo</button>
+            </header>
+            <div class="sheet-body" id="persona-detalle"></div>
+        </div>
+    </div>
+
+    <!-- Ficha de faena -->
+    <div class="modal-overlay" id="modal-faena">
+        <div class="modal sheet">
+            <header class="sheet-header">
+                <span></span>
+                <h2>Faena</h2>
+                <button type="button" class="sheet-btn sheet-done" onclick="app.cerrarModal('modal-faena')">Listo</button>
+            </header>
+            <div class="sheet-body" id="faena-detalle"></div>
+        </div>
+    </div>
+
+    <!-- Nuevo / editar trabajador -->
     <div class="modal-overlay" id="modal-trabajador">
-        <div class="modal">
-            <header class="modal-header">
-                <h2 id="titulo-modal-trabajador">Nuevo Trabajador</h2>
-                <button class="icon-btn close-modal" onclick="app.cerrarModal('modal-trabajador')"><i class="ph ph-x"></i></button>
+        <div class="modal sheet">
+            <header class="sheet-header">
+                <button type="button" class="sheet-btn" onclick="app.cerrarModal('modal-trabajador')">Cancelar</button>
+                <h2 id="titulo-modal-trabajador">Nuevo trabajador</h2>
+                <button type="submit" form="form-trabajador" class="sheet-btn sheet-done">Guardar</button>
             </header>
-            <form id="form-trabajador" onsubmit="app.guardarTrabajador(event)">
+            <form id="form-trabajador" class="sheet-body" onsubmit="app.guardarTrabajador(event)" autocomplete="off">
                 <input type="hidden" id="trabajador-id">
-                <div class="input-group">
-                    <label for="trabajador-nombre">Nombre Completo</label>
-                    <input type="text" id="trabajador-nombre" required>
+                <div class="group">
+                    <label class="row row-input">
+                        <span class="row-label">Nombre</span>
+                        <input type="text" id="trabajador-nombre" required placeholder="Nombre y apellido" autocapitalize="words">
+                    </label>
+                    <label class="row row-input">
+                        <span class="row-label">RUT</span>
+                        <input type="text" id="trabajador-rut" placeholder="12.345.678-9" oninput="app.formatearRutInput(this)">
+                    </label>
                 </div>
-                <div class="input-group">
-                    <label for="trabajador-rut">RUT</label>
-                    <input type="text" id="trabajador-rut" placeholder="Ej: 12.345.678-9" required>
+
+                <p class="group-caption">Oficio</p>
+                <div class="group">
+                    <label class="row row-input">
+                        <span class="row-label">Oficio</span>
+                        <input type="text" id="trabajador-especialidad" placeholder="Ej. Maestro" list="lista-oficios">
+                    </label>
                 </div>
-                <div class="input-group">
-                    <label for="trabajador-especialidad">Especialidad</label>
-                    <input type="text" id="trabajador-especialidad" placeholder="Ej: Carpintero, Albañil" required>
+                <div class="chips-wrap" id="chips-oficio"></div>
+
+                <p class="group-caption">Pago</p>
+                <div class="group">
+                    <label class="row row-input">
+                        <span class="row-label">Sueldo por día</span>
+                        <input type="number" id="trabajador-sueldo" inputmode="numeric" required min="1" placeholder="30000">
+                    </label>
                 </div>
-                <div class="input-group">
-                    <label for="trabajador-sueldo">Sueldo Diario ($)</label>
-                    <input type="number" id="trabajador-sueldo" inputmode="numeric" required min="1">
+                <div class="chips-wrap" id="chips-sueldo"></div>
+
+                <div class="group">
+                    <label class="row">
+                        <span class="row-icon" style="--c: var(--green)"><i class="ph-fill ph-power"></i></span>
+                        <span class="row-label">Activo</span>
+                        <input type="checkbox" class="switch" id="trabajador-activo" checked>
+                    </label>
                 </div>
-                <div class="modal-actions">
-                    <button type="button" class="btn-secondary" onclick="app.cerrarModal('modal-trabajador')">Cancelar</button>
-                    <button type="submit" class="btn-primary">Guardar</button>
-                </div>
+                <p class="group-footnote">Un trabajador apagado no aparece al pasar lista ni en el ingreso, pero su historial se conserva en reportes.</p>
+
+                <button type="button" class="btn-tinted btn-block" id="btn-guardar-otro" onclick="app.guardarTrabajadorYOtro()">Guardar y agregar otro</button>
+                <button type="button" class="btn-destructive btn-block" id="btn-eliminar-trabajador" onclick="app.eliminarTrabajador(document.getElementById('trabajador-id').value)">Eliminar trabajador</button>
             </form>
+            <datalist id="lista-oficios"></datalist>
         </div>
     </div>
 
+    <!-- Nueva / editar faena -->
     <div class="modal-overlay" id="modal-obra">
-        <div class="modal">
-            <header class="modal-header">
-                <h2 id="titulo-modal-obra">Nueva Obra</h2>
-                <button class="icon-btn close-modal" onclick="app.cerrarModal('modal-obra')"><i class="ph ph-x"></i></button>
+        <div class="modal sheet">
+            <header class="sheet-header">
+                <button type="button" class="sheet-btn" onclick="app.cerrarModal('modal-obra')">Cancelar</button>
+                <h2 id="titulo-modal-obra">Nueva faena</h2>
+                <button type="submit" form="form-obra" class="sheet-btn sheet-done">Guardar</button>
             </header>
-            <form id="form-obra" onsubmit="app.guardarObra(event)">
+            <form id="form-obra" class="sheet-body" onsubmit="app.guardarObra(event)" autocomplete="off">
                 <input type="hidden" id="obra-id">
-                <div class="input-group">
-                    <label for="obra-nombre">Nombre de la Obra</label>
-                    <input type="text" id="obra-nombre" required>
+                <div class="group">
+                    <label class="row row-input">
+                        <span class="row-label">Nombre</span>
+                        <input type="text" id="obra-nombre" required placeholder="Ej. Casa SIP Punta de Cortés">
+                    </label>
+                    <label class="row row-input">
+                        <span class="row-label">Dirección</span>
+                        <input type="text" id="obra-direccion" placeholder="Comuna o dirección">
+                    </label>
+                    <label class="row">
+                        <span class="row-label">Estado</span>
+                        <select id="obra-estado" class="row-select">
+                            <option value="Activa">Activa</option>
+                            <option value="Terminada">Terminada</option>
+                        </select>
+                    </label>
                 </div>
-                <div class="input-group">
-                    <label for="obra-direccion">Dirección</label>
-                    <input type="text" id="obra-direccion" required>
-                </div>
-                <div class="input-group">
-                    <label for="obra-estado">Estado</label>
-                    <select id="obra-estado">
-                        <option value="Activa">Activa</option>
-                        <option value="Terminada">Terminada</option>
-                    </select>
-                </div>
-                <div class="modal-actions">
-                    <button type="button" class="btn-secondary" onclick="app.cerrarModal('modal-obra')">Cancelar</button>
-                    <button type="submit" class="btn-primary">Guardar</button>
-                </div>
+                <p class="group-footnote">Las faenas terminadas no aparecen para marcar asistencia, pero sus días quedan en los reportes.</p>
+                <button type="button" class="btn-destructive btn-block" id="btn-eliminar-obra" onclick="app.eliminarObra(document.getElementById('obra-id').value)">Eliminar faena</button>
             </form>
         </div>
     </div>
 
+    <!-- Ficha de un día (detalle: faena, adelanto, nota) -->
     <div class="modal-overlay" id="modal-asistencia-dia">
-        <div class="modal">
-            <header class="modal-header">
-                <h2>Registrar Asistencia</h2>
-                <button class="icon-btn close-modal" onclick="app.cerrarModal('modal-asistencia-dia')"><i class="ph ph-x"></i></button>
+        <div class="modal sheet">
+            <header class="sheet-header">
+                <button type="button" class="sheet-btn" onclick="app.cerrarModal('modal-asistencia-dia')">Cancelar</button>
+                <h2>Día</h2>
+                <button type="button" class="sheet-btn sheet-done btn-primary" onclick="app.guardarAsistenciaDia()">Guardar</button>
             </header>
-            <div class="modal-body">
-                <p id="texto-fecha-asistencia" style="margin-bottom: 15px; font-weight: 500;"></p>
+            <div class="sheet-body">
+                <p id="texto-fecha-asistencia" class="sheet-lead"></p>
                 <input type="hidden" id="fecha-seleccionada">
-                <div class="input-group">
-                    <label>Obra donde trabajó:</label>
-                    <select id="select-obra-dia">
-                        <option value="">(Ninguna obra - Desmarcar)</option>
-                    </select>
+                <div class="group">
+                    <label class="row">
+                        <span class="row-icon" style="--c: var(--blue)"><i class="ph-fill ph-hard-hat"></i></span>
+                        <span class="row-label">Faena</span>
+                        <select id="select-obra-dia" class="row-select"><option value="">(Sin faena / no trabajó)</option></select>
+                    </label>
+                    <label class="row row-input">
+                        <span class="row-icon" style="--c: var(--red)"><i class="ph-fill ph-hand-coins"></i></span>
+                        <span class="row-label">Adelanto</span>
+                        <input type="number" id="input-adelanto-dia" inputmode="numeric" min="0" placeholder="$0">
+                    </label>
                 </div>
-                <div class="input-group" style="margin-top: 15px;">
-                    <label>¿Dar adelanto este día?</label>
-                    <input type="number" id="input-adelanto-dia" inputmode="numeric" min="0" placeholder="Monto (ej. 50000)">
-                    <small style="color: var(--text-muted); margin-top: 5px; display: block;" id="info-adelanto-dia"></small>
+                <p class="group-footnote" id="info-adelanto-dia"></p>
+                <div class="group">
+                    <label class="row row-textarea">
+                        <textarea id="input-nota-dia" rows="3" placeholder="Nota: llegó tarde, permiso, falta de EPP…"></textarea>
+                    </label>
                 </div>
-                <div class="input-group" style="margin-top: 15px;">
-                    <label>Observación / Nota (Opcional):</label>
-                    <textarea id="input-nota-dia" rows="2" placeholder="Ej. Llegó tarde, falta de EPP, permiso especial..."></textarea>
-                </div>
-            </div>
-            <div class="modal-actions flex-between">
-                <button type="button" class="btn-danger" onclick="app.borrarAsistenciaDia()">Borrar</button>
-                <div>
-                    <button type="button" class="btn-secondary" onclick="app.cerrarModal('modal-asistencia-dia')">Cancelar</button>
-                    <button type="button" class="btn-primary" onclick="app.guardarAsistenciaDia()">Guardar</button>
-                </div>
+                <button type="button" class="btn-destructive btn-block" onclick="app.borrarAsistenciaDia()">Borrar todo el día</button>
             </div>
         </div>
     </div>
 
-    <!-- Modal: datos locales sin subir -->
-    <div class="modal-overlay" id="modal-recuperacion">
-        <div class="modal">
-            <header class="modal-header">
-                <h2>Datos sin sincronizar</h2>
-                <button class="icon-btn close-modal" onclick="app.cerrarModal('modal-recuperacion')"><i class="ph ph-x"></i></button>
-            </header>
-            <div class="modal-body">
-                <p class="recup-texto">Este dispositivo tiene datos distintos a los de la nube. No se reemplazó nada. Elige qué datos conservar:</p>
-                <div class="recup-comparacion" id="recup-comparacion"></div>
-                <button type="button" class="btn-primary recup-btn" onclick="app.recuperacionSubir()"><i class="ph ph-cloud-arrow-up"></i> Subir los datos de este dispositivo</button>
-                <button type="button" class="btn-secondary recup-btn" onclick="app.recuperacionUsarNube()"><i class="ph ph-cloud-arrow-down"></i> Usar los datos de la nube</button>
-                <button type="button" class="btn-secondary recup-btn" onclick="app.descargarRespaldo()"><i class="ph ph-download-simple"></i> Descargar respaldo de este dispositivo</button>
-                <p class="recup-nota">Si cierras esta ventana, la app sigue funcionando solo en este dispositivo hasta que elijas.</p>
-            </div>
-        </div>
-    </div>
-
-    <!-- Modal Asistencia Masiva -->
+    <!-- Ingreso masivo por rango -->
     <div class="modal-overlay" id="modal-asistencia-masiva">
-        <div class="modal">
-            <header class="modal-header">
-                <h2>Ingreso Masivo de Asistencia</h2>
-                <button class="icon-btn close-modal" onclick="app.cerrarModal('modal-asistencia-masiva')"><i class="ph ph-x"></i></button>
+        <div class="modal sheet sheet-tall">
+            <header class="sheet-header">
+                <button type="button" class="sheet-btn" onclick="app.cerrarModal('modal-asistencia-masiva')">Cancelar</button>
+                <h2>Ingreso masivo</h2>
+                <button type="button" class="sheet-btn sheet-done btn-primary" onclick="app.guardarAsistenciaMasiva()">Guardar</button>
             </header>
-            <div class="modal-body">
-                <div class="mini-chips-row" id="rango-masivo-chips">
+            <div class="sheet-body">
+                <div class="chips-wrap" id="rango-masivo-chips">
                     <button type="button" class="mini-chip" data-rango="hoy" onclick="app.rangoMasivo('hoy')">Hoy</button>
                     <button type="button" class="mini-chip" data-rango="ayer" onclick="app.rangoMasivo('ayer')">Ayer</button>
                     <button type="button" class="mini-chip" data-rango="semana" onclick="app.rangoMasivo('semana')">Esta semana</button>
                     <button type="button" class="mini-chip" data-rango="semana-pasada" onclick="app.rangoMasivo('semana-pasada')">Semana pasada</button>
                     <button type="button" class="mini-chip" data-rango="mes" onclick="app.rangoMasivo('mes')">Mes completo</button>
                 </div>
-                <div class="input-group fechas-masivas">
-                    <div>
-                        <label for="fecha-masiva-desde">Desde</label>
+                <div class="group">
+                    <label class="row row-input">
+                        <span class="row-label">Desde</span>
                         <input type="date" id="fecha-masiva-desde" required onchange="app.actualizarResumenMasivo()">
-                    </div>
-                    <div>
-                        <label for="fecha-masiva-hasta">Hasta</label>
+                    </label>
+                    <label class="row row-input">
+                        <span class="row-label">Hasta</span>
                         <input type="date" id="fecha-masiva-hasta" required onchange="app.actualizarResumenMasivo()">
-                    </div>
+                    </label>
+                    <label class="row">
+                        <span class="row-label">Faena</span>
+                        <select id="select-obra-masiva" class="row-select"></select>
+                    </label>
                 </div>
-                <div class="input-group">
-                    <label for="select-obra-masiva">Obra</label>
-                    <select id="select-obra-masiva">
-                        <!-- Opciones generadas por JS -->
-                    </select>
+                <div class="group">
+                    <label class="row">
+                        <span class="row-label">Omitir domingos y feriados</span>
+                        <input type="checkbox" class="switch" id="chk-masiva-omitir" checked onchange="app.actualizarResumenMasivo()">
+                    </label>
+                    <label class="row">
+                        <span class="row-label">No tocar días ya registrados</span>
+                        <input type="checkbox" class="switch" id="chk-masiva-respetar" checked>
+                    </label>
                 </div>
-                <label class="opcion-check"><input type="checkbox" id="chk-masiva-omitir" checked onchange="app.actualizarResumenMasivo()"> Omitir domingos y feriados</label>
-                <label class="opcion-check"><input type="checkbox" id="chk-masiva-respetar" checked> No modificar días que ya tienen asistencia</label>
-
-                <div class="lista-masiva-header">
-                    <h3>Trabajadores que asistieron</h3>
+                <div class="group-caption-row">
+                    <p class="group-caption">Trabajadores</p>
                     <div>
-                        <button type="button" class="mini-chip" onclick="app.marcarTodosMasiva(true)">Todos</button>
-                        <button type="button" class="mini-chip" onclick="app.marcarTodosMasiva(false)">Ninguno</button>
+                        <button type="button" class="link-btn" onclick="app.marcarTodosMasiva(true)">Todos</button>
+                        <button type="button" class="link-btn" onclick="app.marcarTodosMasiva(false)">Ninguno</button>
                     </div>
                 </div>
-
-                <div class="checkbox-list-container" id="lista-trabajadores-masiva">
-                    <!-- Checkboxes generados por JS -->
-                </div>
+                <div class="group checkbox-list-container" id="lista-trabajadores-masiva"></div>
                 <p class="resumen-masivo" id="resumen-masivo"></p>
-            </div>
-            <div class="modal-actions">
-                <button type="button" class="btn-secondary" onclick="app.cerrarModal('modal-asistencia-masiva')">Cancelar</button>
-                <button type="button" class="btn-primary" onclick="app.guardarAsistenciaMasiva()">Guardar Masivo</button>
             </div>
         </div>
     </div>
 
-    <!-- Visor Público del Trabajador (Oculto por defecto) -->
-    <section id="worker-viewer" style="display: none; height: 100vh; overflow-y: auto; width: 100%; background: var(--bg-main); padding-bottom: 50px;">
+    <!-- Datos locales sin subir -->
+    <div class="modal-overlay" id="modal-recuperacion">
+        <div class="modal sheet">
+            <header class="sheet-header">
+                <span></span>
+                <h2>Datos sin sincronizar</h2>
+                <button type="button" class="sheet-btn" onclick="app.cerrarModal('modal-recuperacion')">Cerrar</button>
+            </header>
+            <div class="sheet-body">
+                <p class="sheet-lead">Este dispositivo tiene datos distintos a los de la nube. No se reemplazó nada. Elige qué datos conservar:</p>
+                <div class="recup-comparacion" id="recup-comparacion"></div>
+                <button type="button" class="btn-primary btn-block recup-btn" onclick="app.recuperacionSubir()"><i class="ph-bold ph-cloud-arrow-up"></i> Subir los datos de este dispositivo</button>
+                <button type="button" class="btn-tinted btn-block recup-btn" onclick="app.recuperacionUsarNube()"><i class="ph-bold ph-cloud-arrow-down"></i> Usar los datos de la nube</button>
+                <button type="button" class="btn-plain btn-block recup-btn" onclick="app.descargarRespaldo()"><i class="ph-bold ph-download-simple"></i> Descargar respaldo de este dispositivo</button>
+                <p class="group-footnote">Si cierras esta ventana, la app sigue funcionando solo en este dispositivo hasta que elijas.</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Hoja de acciones (elegir faena para una persona, etc.) -->
+    <div class="modal-overlay action-overlay" id="modal-acciones">
+        <div class="action-sheet">
+            <div class="action-group" id="acciones-lista"></div>
+            <button type="button" class="action-cancel" onclick="app.cerrarModal('modal-acciones')">Cancelar</button>
+        </div>
+    </div>
+
+
+        <section id="worker-viewer" class="tema-oscuro" style="display: none; height: 100vh; overflow-y: auto; width: 100%; background: var(--bg-main); padding-bottom: 50px;">
         <div class="worker-viewer-container" style="max-width: 500px; margin: 0 auto; padding: 20px;">
             <div class="viewer-header" style="text-align: center; margin-bottom: 25px;">
                 <div class="logo-placeholder" style="width: 60px; height: 60px; background: rgba(59, 130, 246, 0.1); border-radius: 50%; margin: 0 auto 15px; display: flex; align-items: center; justify-content: center;">
@@ -545,16 +604,12 @@
     <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
 
     <!-- App Logic -->
-    <script src="app.js?v=41"></script>
+    <script src="app.js?v=42"></script>
     <script>
         // Registrar Service Worker
         if ('serviceWorker' in navigator) {
             window.addEventListener('load', () => {
-                navigator.serviceWorker.register('./sw.js').then(registration => {
-                    console.log('ServiceWorker registrado con éxito: ', registration.scope);
-                }).catch(error => {
-                    console.log('Fallo al registrar el ServiceWorker: ', error);
-                });
+                navigator.serviceWorker.register('./sw.js').catch(error => console.log('Fallo al registrar el ServiceWorker: ', error));
             });
         }
     </script>
